@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "lib": ["deno.window", "dom"]
+  },
+  "tasks": {
+    "dev": "DENO_WEBGPU_TRACE=./webgpu_logs deno run --allow-read --allow-env --allow-ffi --allow-write main.ts"
+  },
+  "imports": {
+    "@std/assert": "jsr:@std/assert@1"
+  }
+}
