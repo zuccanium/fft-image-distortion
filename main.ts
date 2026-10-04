@@ -15,31 +15,15 @@ async function main() {
     console.error(e.error);
   });
 
+  const shaderCode = await Deno.readTextFile("./shaders/fft.wgsl");
+
   const module = device.createShaderModule({
-    code: `
-      @group(0) @binding(0) var inputTexture: texture_2d<f32>;
-      @group(0) @binding(1) var outputTexture: texture_storage_2d<rgba8unorm, write>;
-    
-      @compute @workgroup_size(16, 16) fn compute(@builtin(global_invocation_id) id: vec3u) {
-        let dimensions = textureDimensions(inputTexture);
-
-        if (id.x >= dimensions.x || id.y >= dimensions.y) {
-          return;
-        }
-
-        let coord = vec2u(id.xy);
-        var color = textureLoad(inputTexture, coord, 0);
-
-        color *= 0.5;
-      
-        textureStore(outputTexture, coord, color);
-      }
-    `
+    code: shaderCode
   });
 
   // const imageBytes = new Uint8Array([255, 0, 0, 255, 255, 255, 0, 255]);
   // const image = sharp(imageBytes, { raw: { height: 1, width: 2, channels: 4 } });
-  const imageBytes = await Deno.readFile("./images/input.png");
+  const imageBytes = await Deno.readFile("./images/resized_input.png");
   const image = sharp(imageBytes);
 
   const imageData = await image.raw().toBuffer({ resolveWithObject: true });
@@ -66,6 +50,11 @@ async function main() {
       depthOrArrayLayers: 1
     }
   });
+  
+  const complexImageBuffer = device.createBuffer({
+    size: inputTexture.width * inputTexture.height * 4 * 4 * 2,
+    usage: GPUBufferUsage.STORAGE
+  });
 
   const outputBuffer = device.createBuffer({
     size: bufferSize,
@@ -87,58 +76,169 @@ async function main() {
     }
   );
 
-  const pipeline = device.createComputePipeline({
-    layout: "auto",
-    compute: {
-      module,
-      entryPoint: "compute"
-    },
-  });
+  {
+    const beginPipeline = device.createComputePipeline({
+      layout: "auto",
+      compute: {
+        module,
+        entryPoint: "fft_begin"
+      },
+    });
 
-  const bindGroup = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries: [
+    const bindGroup = device.createBindGroup({
+      layout: beginPipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 0,
+          resource: inputTexture
+        },
+        {
+          binding: 2,
+          resource: complexImageBuffer
+        }
+      ]
+    });
+
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+  
+    pass.setPipeline(beginPipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(imageData.info.width / 16), Math.ceil(imageData.info.height / 16), 1);
+    pass.end();
+  
+    const commandBuffer = encoder.finish();
+  
+    device.queue.submit([commandBuffer]);
+  }
+
+  const doPasses = (inverse: boolean) => {
+    const directions = ["horizontal", "vertical"];
+
+    for (const direction of directions) {
+      const pipeline = device.createComputePipeline({
+        layout: "auto",
+        compute: {
+          module,
+          entryPoint: (inverse ? "i" : "") + "fft_" + direction
+        },
+      });
+
+      const bindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          {
+            binding: 2,
+            resource: complexImageBuffer
+          }
+        ]
+      });
+
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+    
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bindGroup);
+      pass.dispatchWorkgroups(imageData.info.height, 1, 1);
+      pass.end();
+    
+      const commandBuffer = encoder.finish();
+    
+      device.queue.submit([commandBuffer]);
+    }
+  }
+
+  doPasses(false);
+
+  {
+    const pipeline = device.createComputePipeline({
+      layout: "auto",
+      compute: {
+        module,
+        entryPoint: "distort"
+      },
+    });
+
+    const bindGroup = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 2,
+          resource: complexImageBuffer
+        }
+      ]
+    });
+
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+  
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(imageData.info.width / 16), Math.ceil(imageData.info.height / 16), 1);
+    pass.end();
+  
+    const commandBuffer = encoder.finish();
+  
+    device.queue.submit([commandBuffer]);
+  }
+
+  doPasses(true);
+
+  {
+    const endPipeline = device.createComputePipeline({
+      layout: "auto",
+      compute: {
+        module,
+        entryPoint: "fft_end"
+      },
+    });
+
+    const bindGroup = device.createBindGroup({
+      layout: endPipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 0,
+          resource: inputTexture
+        },
+        {
+          binding: 1,
+          resource: outputTexture
+        },
+        {
+          binding: 2,
+          resource: complexImageBuffer
+        }
+      ]
+    });
+
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+  
+    pass.setPipeline(endPipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(imageData.info.width / 16), Math.ceil(imageData.info.height / 16), 1);
+    pass.end();
+
+    encoder.copyTextureToBuffer(
       {
-        binding: 0,
-        resource: inputTexture
+        texture: outputTexture,
       },
       {
-        binding: 1,
-        resource: outputTexture
+        buffer: outputBuffer,
+        offset: 0,
+        bytesPerRow: bytesPerRow,
+        rowsPerImage: outputTexture.height
+      },
+      {
+        width: outputTexture.width,
+        height: outputTexture.height
       }
-    ]
-  });
-
-  const encoder = device.createCommandEncoder();
-
-  const pass = encoder.beginComputePass();
-
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, bindGroup);
-
-  pass.dispatchWorkgroups(Math.ceil(imageData.info.width / 16), Math.ceil(imageData.info.height / 16), 1);
-
-  pass.end();
-
-  encoder.copyTextureToBuffer(
-    {
-      texture: outputTexture,
-    },
-    {
-      buffer: outputBuffer,
-      offset: 0,
-      bytesPerRow: bytesPerRow,
-      rowsPerImage: outputTexture.height
-    },
-    {
-      width: outputTexture.width,
-      height: outputTexture.height
-    }
-  );
-
-  const commandBuffer = encoder.finish();
-
-  device.queue.submit([commandBuffer]);
+    );
+  
+    const commandBuffer = encoder.finish();
+  
+    device.queue.submit([commandBuffer]);
+  }
 
   await outputBuffer.mapAsync(GPUMapMode.READ);
 
