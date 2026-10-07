@@ -6,9 +6,13 @@ const LOG2_N = 10;
 const WORKGROUP_SIZE = 256;
 const PI = 3.14159;
 
-@group(0) @binding(0) var input_texture: texture_2d<f32>;
-@group(0) @binding(1) var output_texture: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(2) var<storage, read_write> complex_image: array<array<array<vec2f, 4>, 1024>, 1024>;
+@group(0) @binding(0) var input_texture_real: texture_2d<f32>;
+@group(0) @binding(1) var input_texture_imag: texture_2d<f32>;
+
+@group(0) @binding(2) var output_texture_real: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(3) var output_texture_imag: texture_storage_2d<rgba32float, write>;
+
+@group(0) @binding(4) var<storage, read_write> complex_image: array<array<array<vec2f, 4>, 1024>, 1024>;
 
 var<workgroup> temp: array<vec2f, 1024>;
 
@@ -33,6 +37,10 @@ fn fft(local_index: u32, workgroup_index: u32, axis: vec2u, inverse: bool) {
       let k = reverse_bits(j);
 
       temp[k] = complex_image[coord.y][coord.x][channel];
+      // temp[k] = vec2f(
+      //   textureLoad(output_texture_real, coord)[channel],
+      //   textureLoad(output_texture_imag, coord)[channel]
+      // );
     }
 
     workgroupBarrier();
@@ -64,6 +72,16 @@ fn fft(local_index: u32, workgroup_index: u32, axis: vec2u, inverse: bool) {
       let coord = axis * j + (1 - axis) * workgroup_index;
       
       complex_image[coord.y][coord.x][channel] = temp[j] / select(1.0, N, inverse);
+      // var color_real = textureLoad(output_texture_real, coord);
+      // var color_imag = textureLoad(output_texture_imag, coord);
+
+      // let new_channel_value = temp[j] / select(1.0, N, inverse);
+
+      // color_real[channel] = new_channel_value.x;
+      // color_imag[channel] = new_channel_value.y;
+      
+      // textureStore(output_texture_real, coord, color_real);
+      // textureStore(output_texture_imag, coord, color_imag);
     }
 
     storageBarrier();
@@ -72,35 +90,23 @@ fn fft(local_index: u32, workgroup_index: u32, axis: vec2u, inverse: bool) {
 
 @compute @workgroup_size(16, 16)
 fn fft_begin(@builtin(global_invocation_id) id: vec3<u32>) {
-  let dimensions = textureDimensions(input_texture);
+  let dimensions = textureDimensions(input_texture_real);
 
   if (id.x >= dimensions.x || id.y >= dimensions.y) {
     return;
   }
 
   let coord = vec2u(id.xy);
-  let color = textureLoad(input_texture, coord, 0);
+  let color_real = textureLoad(input_texture_real, coord, 0);
+  let color_imag = textureLoad(input_texture_imag, coord, 0);
 
   complex_image[coord.y][coord.x] = array<vec2f, 4>(
-    vec2f(color.r, 0),
-    vec2f(color.g, 0),
-    vec2f(color.b, 0),
-    vec2f(color.a, 0)
+    vec2f(color_real.r, color_imag.r),
+    vec2f(color_real.g, color_imag.g),
+    vec2f(color_real.b, color_imag.b),
+    vec2f(1, 0)
+    // vec2f(color_real.a, color_imag.a)
   );
-}
-
-@compute @workgroup_size(16, 16)
-fn distort(@builtin(global_invocation_id) id: vec3u) {
-  let coord = id.xy;
-
-  for (var i = 0u; i < 4; i++) {
-    complex_image[coord.y][coord.x][i] += complex_image[coord.y][1024 - coord.x][i];
-    complex_image[coord.y][coord.x][i] += complex_image[1024 - coord.y][1024 - coord.x - coord.y][i];
-
-    if (coord.x + coord.y > 30 && coord.x + coord.y < 1011) {
-      complex_image[coord.y][coord.x][i] = vec2f(0);
-    }
-  }
 }
 
 @compute @workgroup_size(WORKGROUP_SIZE)
@@ -120,7 +126,7 @@ fn fft_vertical(
 }
 
 @compute @workgroup_size(WORKGROUP_SIZE)
-fn ifft_horizontal(
+fn fft_inverse_horizontal(
   @builtin(local_invocation_index) local_index: u32,
   @builtin(workgroup_id) workgroup_id: vec3u
 ) {
@@ -128,7 +134,7 @@ fn ifft_horizontal(
 }
 
 @compute @workgroup_size(WORKGROUP_SIZE)
-fn ifft_vertical(
+fn fft_inverse_vertical(
   @builtin(local_invocation_index) local_index: u32,
   @builtin(workgroup_id) workgroup_id: vec3u
 ) {
@@ -137,7 +143,7 @@ fn ifft_vertical(
 
 @compute @workgroup_size(16, 16)
 fn fft_end(@builtin(global_invocation_id) id: vec3u) {
-  let dimensions = textureDimensions(input_texture);
+  let dimensions = textureDimensions(output_texture_real);
 
   if (id.x >= dimensions.x || id.y >= dimensions.y) {
     return;
@@ -145,12 +151,10 @@ fn fft_end(@builtin(global_invocation_id) id: vec3u) {
 
   let coord = vec2u(id.xy);
   let color_array = complex_image[coord.y][coord.x];
-  let color = vec4f(
-    length(color_array[0]),
-    length(color_array[1]),
-    length(color_array[2]),
-    1
-  );
+  
+  let color_real = vec4f(color_array[0].x, color_array[1].x, color_array[2].x, 1);
+  let color_imag = vec4f(color_array[0].y, color_array[1].y, color_array[2].y, 1);
 
-  textureStore(output_texture, coord, color);
+  textureStore(output_texture_real, coord, color_real);
+  textureStore(output_texture_imag, coord, color_imag);
 }
