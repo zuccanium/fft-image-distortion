@@ -1,5 +1,6 @@
 import sharp from "npm:sharp";
 import { FourierTransform } from "./effects/FourierTransform.ts";
+import { Offset } from "./effects/Offset.ts";
 
 async function main() {
   const adapter = await navigator.gpu.requestAdapter({});
@@ -112,7 +113,7 @@ async function main() {
     outputBuffer.destroy();
   };
 
-  const inputTexture = await readTexture("resized_input");
+  const inputTexture = await readTexture("resized_input_aki");
 
   const blackTexture = device.createTexture({
     format: "rgba8unorm",
@@ -137,8 +138,16 @@ async function main() {
   writeTexture(freqRealTexture, "freq-real");
   writeTexture(freqImagTexture, "freq-imag");
 
+  const offset = new Offset();
+
+  await offset.init(device);
+
+  const { texture: offsetFreqRealTexture } = offset.run({
+    texture: freqRealTexture
+  });
+
   const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
-    realTexture: freqRealTexture,
+    realTexture: offsetFreqRealTexture,
     imagTexture: freqImagTexture,
     inverse: true
   });
