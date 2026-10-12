@@ -13,7 +13,8 @@ async function main() {
   const device = await adapter.requestDevice({
     requiredLimits: {
       maxBufferSize: limit,
-      maxStorageBufferBindingSize: limit
+      maxStorageBufferBindingSize: limit,
+      maxBindGroups: 8
     },
   });
 
@@ -57,7 +58,7 @@ async function main() {
     return texture;
   };
 
-  const writeTexture = async (texture: GPUTexture, name: string) => {
+  const writeTexture = async (texture: GPUTexture, name: string, log: boolean = false) => {
     const bytesPerRow = Math.ceil(4 * 4 * texture.width / 256) * 256;
     const bufferSize = bytesPerRow * texture.height;
     
@@ -93,8 +94,16 @@ async function main() {
     const floatBuffer = new Float32Array(outputBuffer.getMappedRange());
     const uintBuffer = new Uint8Array(floatBuffer.length);
 
+    let ptr = 0;
+
     for (let i = 0; i < floatBuffer.length; i++) {
-      uintBuffer[i] = Math.round(floatBuffer[i] * 255);
+      if (Math.floor(i / 4) % (bytesPerRow / 16) >= texture.width)
+        continue;
+
+      uintBuffer[ptr++] = Math.round(floatBuffer[i] * 255);
+
+      if (i < 10 && i % 4 != 3 && log && floatBuffer[i] > 0)
+        console.log(name, i, floatBuffer[i]);
     }
 
     const outputPngData = await sharp(uintBuffer, {
@@ -113,7 +122,7 @@ async function main() {
     outputBuffer.destroy();
   };
 
-  const inputTexture = await readTexture("resized_input_aki");
+  const inputTexture = await readTexture("resized_input_aki_small");
 
   const blackTexture = device.createTexture({
     format: "rgba8unorm",
@@ -135,24 +144,16 @@ async function main() {
     inverse: false
   });
 
-  writeTexture(freqRealTexture, "freq-real");
+  writeTexture(freqRealTexture, "freq-real", true);
   writeTexture(freqImagTexture, "freq-imag");
 
-  const offset = new Offset();
-
-  await offset.init(device);
-
-  const { texture: offsetFreqRealTexture } = offset.run({
-    texture: freqRealTexture
-  });
-
   const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
-    realTexture: offsetFreqRealTexture,
+    realTexture: freqRealTexture,
     imagTexture: freqImagTexture,
     inverse: true
   });
 
-  writeTexture(timeRealTexture, "time-real");
+  writeTexture(timeRealTexture, "time-real", true);
   writeTexture(timeImagTexture, "time-imag");
 }
 

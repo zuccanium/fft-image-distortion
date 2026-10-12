@@ -12,13 +12,26 @@ interface Output {
 };
 
 export class FourierTransform extends Effect<Input, Output> {
-  private horizontalPipeline!: GPUComputePipeline;
-  private verticalPipeline!: GPUComputePipeline;
-  private horizontalInversePipeline!: GPUComputePipeline;
-  private verticalInversePipeline!: GPUComputePipeline;
+  private kernelHorizontalPipeline!: GPUComputePipeline;
+  private kernelVerticalPipeline!: GPUComputePipeline;
+
+  private imageHorizontalPipeline!: GPUComputePipeline;
+  private imageVerticalPipeline!: GPUComputePipeline;
+  private imageInverseHorizontalPipeline!: GPUComputePipeline;
+  private imageInverseVerticalPipeline!: GPUComputePipeline;
   
+  private chirpGenerationPipeline!: GPUComputePipeline;
+  private convolvePipeline!: GPUComputePipeline;
+
   private beginPipeline!: GPUComputePipeline;
   private endPipeline!: GPUComputePipeline;
+
+  private uniformBindGroupLayout!: GPUBindGroupLayout;
+  private inputTexturesBindGroupLayout!: GPUBindGroupLayout;
+  private chirpBindGroupLayout!: GPUBindGroupLayout;
+  private outputTexturesBindGroupLayout!: GPUBindGroupLayout;
+  private fftBindGroupLayout!: GPUBindGroupLayout;
+  private convolveBindGroupLayout!: GPUBindGroupLayout;
 
   public override async init(device: GPUDevice): Promise<void> {
     await super.init(device);
@@ -29,9 +42,117 @@ export class FourierTransform extends Effect<Input, Output> {
       code: shaderCode
     });
 
-    const createPipelineGeneric = (entryPoint: string) => {
+    this.uniformBindGroupLayout = device.createBindGroupLayout({
+      label: "uniformBindGroupLayout",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: "uniform" }
+        }
+      ]
+    });
+
+    this.inputTexturesBindGroupLayout = device.createBindGroupLayout({
+      label: "inputTexturesBindGroupLayout",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          texture: { sampleType: "unfilterable-float" },
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          texture: { sampleType: "unfilterable-float" }
+        }
+      ]
+    });
+
+    this.chirpBindGroupLayout = device.createBindGroupLayout({
+      label: "chirpBindGroupLayout",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
+          }
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
+          }
+        }
+      ]
+    });
+
+    this.outputTexturesBindGroupLayout = device.createBindGroupLayout({
+      label: "outputTexturesBindGroupLayout",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          storageTexture: {
+            format: "rgba32float",
+            access: "write-only"
+          }
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          storageTexture: {
+            format: "rgba32float",
+            access: "write-only"
+          }
+        }
+      ]
+    });
+
+    this.fftBindGroupLayout = device.createBindGroupLayout({
+      label: "fftBindGroupLayout",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
+          }
+        }
+      ]
+    });
+
+    this.convolveBindGroupLayout = device.createBindGroupLayout({
+      label: "convolveBindGroupLayout",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
+          }
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
+          }
+        }
+      ]
+    });
+
+    const createPipelineGeneric = (entryPoint: string, bindGroupLayouts: (GPUBindGroupLayout | null)[]) => {
+      const layout = device.createPipelineLayout({
+        label: entryPoint + "_ComputeLayout",
+        bindGroupLayouts
+      });
+      
       return device.createComputePipeline({
-        layout: "auto",
+        label: entryPoint,
+        layout,
         compute: {
           module,
           entryPoint
@@ -39,31 +160,117 @@ export class FourierTransform extends Effect<Input, Output> {
       });
     }
     
-    const createRegularPassPipeline = (direction: "horizontal" | "vertical", inverse: boolean) => {
-      return createPipelineGeneric("fft_" + (inverse ? "inverse_" : "") + direction);
+    const createRegularPassPipeline = (target: "image" | "kernel", direction: "horizontal" | "vertical", inverse: boolean) => {
+      return createPipelineGeneric(
+        "fft_" + target + "_" + (inverse ? "inverse_" : "") + direction,
+        [
+          this.uniformBindGroupLayout,
+          null,
+          null,
+          null,
+          this.fftBindGroupLayout
+        ]
+      );
     };
 
-    this.horizontalPipeline = createRegularPassPipeline("horizontal", false);
-    this.verticalPipeline = createRegularPassPipeline("vertical", false);
-    this.horizontalInversePipeline = createRegularPassPipeline("horizontal", true);
-    this.verticalInversePipeline = createRegularPassPipeline("vertical", true);
+    this.kernelHorizontalPipeline = createRegularPassPipeline("kernel", "horizontal", false);
+    this.kernelVerticalPipeline = createRegularPassPipeline("kernel", "vertical", false);
+    
+    this.imageHorizontalPipeline = createRegularPassPipeline("image", "horizontal", false);
+    this.imageVerticalPipeline = createRegularPassPipeline("image", "vertical", false);
+    this.imageInverseHorizontalPipeline = createRegularPassPipeline("image", "horizontal", true);
+    this.imageInverseVerticalPipeline = createRegularPassPipeline("image", "vertical", true);
 
-    this.beginPipeline = createPipelineGeneric("fft_begin");
-    this.endPipeline = createPipelineGeneric("fft_end");
+    this.chirpGenerationPipeline = createPipelineGeneric(
+      "fft_generate_chirps",
+      [
+        this.uniformBindGroupLayout,
+        null,
+        this.chirpBindGroupLayout,
+        null,
+        this.fftBindGroupLayout
+      ]
+    );
+
+    this.convolvePipeline = createPipelineGeneric(
+      "fft_convolve",
+      [
+        this.uniformBindGroupLayout,
+        null,
+        null,
+        null,
+        null,
+        this.convolveBindGroupLayout
+      ]
+    );
+
+    this.beginPipeline = createPipelineGeneric(
+      "fft_begin",
+      [
+        this.uniformBindGroupLayout,
+        this.inputTexturesBindGroupLayout,
+        this.chirpBindGroupLayout,
+        null,
+        this.fftBindGroupLayout
+      ]
+    );
+
+    this.endPipeline = createPipelineGeneric(
+      "fft_end",
+      [
+        this.uniformBindGroupLayout,
+        this.inputTexturesBindGroupLayout,
+        this.chirpBindGroupLayout,
+        this.outputTexturesBindGroupLayout,
+        this.fftBindGroupLayout
+      ]
+    );
   }
 
   public run(input: Input): Output {
+    const getM = (n: number) => 2 << (Math.ceil(Math.log2(2 * n - 1)) - 1);
+
+    const [nx, ny] = [input.realTexture.width, input.realTexture.height];
+    const [mx, my] = [getM(nx), getM(ny)];
+
+    console.log(nx, ny);
+    console.log(mx, my);
+    
     const complexImageBuffer = this.device.createBuffer({
       label: "complexImageBuffer",
-      size: input.realTexture.width * input.realTexture.height * 4 * 4 * 2,
+      size: mx * my * 4 * 3 * 2,
       usage: GPUBufferUsage.STORAGE
+    });
+
+    const chirpXBuffer = this.device.createBuffer({
+      label: "chirpXBuffer",
+      size: mx * 4 * 2,
+      usage: GPUBufferUsage.STORAGE
+    });
+
+    const chirpYBuffer = this.device.createBuffer({
+      label: "chirpYBuffer",
+      size: my * 4 * 2,
+      usage: GPUBufferUsage.STORAGE
+    });
+
+    const chirpKernelBuffer = this.device.createBuffer({
+      label: "chirpKernelBuffer",
+      size: mx * my * 4 * 2,
+      usage: GPUBufferUsage.STORAGE
+    });
+
+    const uniformsBuffer = this.device.createBuffer({
+      label: "uniformsBuffer",
+      size: 2 * 4 * 2 + 4 + 12,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
 
     const outputRealTexture = this.device.createTexture({
       label: "outputRealTexture",
       size: {
-        width: input.realTexture.width,
-        height: input.realTexture.height,
+        width: nx,
+        height: ny,
         depthOrArrayLayers: 1
       },
       format: "rgba32float",
@@ -73,30 +280,82 @@ export class FourierTransform extends Effect<Input, Output> {
     const outputImagTexture = this.device.createTexture({
       label: "outputImagTexture",
       size: {
-        width: input.imagTexture.width,
-        height: input.imagTexture.height,
+        width: nx,
+        height: ny,
         depthOrArrayLayers: 1
       },
       format: "rgba32float",
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC
     });
 
-    const doBeginPass = () => {
-      const encoder = this.device.createCommandEncoder();
+    this.device.queue.writeBuffer(uniformsBuffer, 0, new Uint32Array([
+      nx, ny,
+      mx, my,
+      input.inverse ? 1 : 0, 0,
+      0, 0
+    ]));
 
+    const uniformsBindGroup = this.device.createBindGroup({
+      label: "uniformsBindGroup",
+      layout: this.uniformBindGroupLayout,
+      entries: [
+        { binding: 0, resource: uniformsBuffer }
+      ]
+    });
+
+    const inputTexturesBindGroup = this.device.createBindGroup({
+      layout: this.inputTexturesBindGroupLayout,
+      entries: [
+        { binding: 0, resource: input.realTexture },
+        { binding: 1, resource: input.imagTexture }
+      ]
+    });
+    
+    const chirpsBindGroup = this.device.createBindGroup({
+      layout: this.chirpBindGroupLayout,
+      entries: [
+        { binding: 0, resource: chirpXBuffer },
+        { binding: 1, resource: chirpYBuffer }
+      ]
+    });
+
+    const outputTexturesBindGroup = this.device.createBindGroup({
+      layout: this.outputTexturesBindGroupLayout,
+      entries: [
+        { binding: 0, resource: outputRealTexture },
+        { binding: 1, resource: outputImagTexture }
+      ]
+    });
+
+    const encoder = this.device.createCommandEncoder();
+
+    const doChirpGenerationPass = () => {
       const bindGroup = this.device.createBindGroup({
-        layout: this.beginPipeline.getBindGroupLayout(0),
+        layout: this.fftBindGroupLayout,
         entries: [
           {
             binding: 0,
-            resource: input.realTexture
-          },
+            resource: chirpKernelBuffer
+          }
+        ]
+      });
+
+      const pass = encoder.beginComputePass();
+
+      pass.setPipeline(this.chirpGenerationPipeline);
+      pass.setBindGroup(0, uniformsBindGroup);
+      pass.setBindGroup(2, chirpsBindGroup);
+      pass.setBindGroup(4, bindGroup);
+      pass.dispatchWorkgroups(mx / 16, my / 16, 1);
+      pass.end();
+    };
+
+    const doBeginPass = () => {
+      const bindGroup = this.device.createBindGroup({
+        layout: this.fftBindGroupLayout,
+        entries: [
           {
-            binding: 1,
-            resource: input.imagTexture
-          },
-          {
-            binding: 4,
+            binding: 0,
             resource: complexImageBuffer
           }
         ]
@@ -105,29 +364,20 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(this.beginPipeline);
-      pass.setBindGroup(0, bindGroup);
-      pass.dispatchWorkgroups(Math.ceil(input.realTexture.width / 16), Math.ceil(input.realTexture.height / 16), 1);
+      pass.setBindGroup(0, uniformsBindGroup);
+      pass.setBindGroup(1, inputTexturesBindGroup);
+      pass.setBindGroup(2, chirpsBindGroup);
+      pass.setBindGroup(4, bindGroup);
+      pass.dispatchWorkgroups(Math.ceil(nx / 16), Math.ceil(ny / 16), 1);
       pass.end();
-
-      this.device.queue.submit([encoder.finish()]);
     };
 
     const doEndPass = () => {
-      const encoder = this.device.createCommandEncoder();
-
       const bindGroup = this.device.createBindGroup({
-        layout: this.endPipeline.getBindGroupLayout(0),
+        layout: this.fftBindGroupLayout,
         entries: [
           {
-            binding: 2,
-            resource: outputRealTexture
-          },
-          {
-            binding: 3,
-            resource: outputImagTexture
-          },
-          {
-            binding: 4,
+            binding: 0,
             resource: complexImageBuffer
           }
         ]
@@ -136,22 +386,22 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(this.endPipeline);
-      pass.setBindGroup(0, bindGroup);
-      pass.dispatchWorkgroups(Math.ceil(input.realTexture.width / 16), Math.ceil(input.realTexture.height / 16), 1);
+      pass.setBindGroup(0, uniformsBindGroup);
+      pass.setBindGroup(1, inputTexturesBindGroup);
+      pass.setBindGroup(2, chirpsBindGroup);
+      pass.setBindGroup(3, outputTexturesBindGroup);
+      pass.setBindGroup(4, bindGroup);
+      pass.dispatchWorkgroups(Math.ceil(nx / 16), Math.ceil(ny / 16), 1);
       pass.end();
-      
-      this.device.queue.submit([encoder.finish()]);
     };
 
-    const doRegularPass = (pipeline: GPUComputePipeline) => {
-      const encoder = this.device.createCommandEncoder();
-
+    const doRegularPass = (pipeline: GPUComputePipeline, buffer: GPUBuffer, direction: "vertical" | "horizontal") => {
       const bindGroup = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
+        layout: this.fftBindGroupLayout,
         entries: [
           {
-            binding: 4,
-            resource: complexImageBuffer
+            binding: 0,
+            resource: buffer
           }
         ]
       });
@@ -159,19 +409,61 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(pipeline);
-      pass.setBindGroup(0, bindGroup);
-      pass.dispatchWorkgroups(outputRealTexture.height, 1, 1);
+      pass.setBindGroup(0, uniformsBindGroup);
+      pass.setBindGroup(4, bindGroup);
+      pass.dispatchWorkgroups(direction == "vertical" ? mx : my, 1, 1);
       pass.end();
-
-      this.device.queue.submit([encoder.finish()]);
     };
 
+    const doConvolvePass = () => {
+      const bindGroup = this.device.createBindGroup({
+        layout: this.convolveBindGroupLayout,
+        entries: [
+          {
+            binding: 0,
+            resource: complexImageBuffer
+          },
+          {
+            binding: 1,
+            resource: chirpKernelBuffer
+          }
+        ]
+      });
+
+      const pass = encoder.beginComputePass();
+
+      pass.setPipeline(this.convolvePipeline);
+      pass.setBindGroup(0, uniformsBindGroup);
+      pass.setBindGroup(5, bindGroup);
+      pass.dispatchWorkgroups(mx / 16, my / 16, 1);
+      pass.end();
+    };
+
+    // generate chirp stuff
+    doChirpGenerationPass();
+
+    // fft the chirp kernel
+    doRegularPass(this.kernelHorizontalPipeline, chirpKernelBuffer, "horizontal");
+    doRegularPass(this.kernelVerticalPipeline, chirpKernelBuffer, "vertical");
+
+    // generate the complex image
     doBeginPass();
 
-    doRegularPass(input.inverse ? this.horizontalInversePipeline : this.horizontalPipeline);
-    doRegularPass(input.inverse ? this.verticalInversePipeline : this.verticalPipeline);
+    // fft the complex image
+    doRegularPass(this.imageHorizontalPipeline, complexImageBuffer, "horizontal");
+    doRegularPass(this.imageVerticalPipeline, complexImageBuffer, "vertical");
 
+    // convolve the complex image and chirp kernel
+    doConvolvePass();
+
+    // inverse fft the convolved complex image
+    doRegularPass(this.imageInverseHorizontalPipeline, complexImageBuffer, "horizontal");
+    doRegularPass(this.imageInverseVerticalPipeline, complexImageBuffer, "vertical");
+
+    // put the complex image into the two output textures
     doEndPass();
+
+    this.device.queue.submit([encoder.finish()]);
 
     return {
       realTexture: outputRealTexture,
