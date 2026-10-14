@@ -229,9 +229,16 @@ export class FourierTransform extends Effect<Input, Output> {
 
   public run(input: Input): Output {
     const getM = (n: number) => 2 << (Math.ceil(Math.log2(2 * n - 1)) - 1);
-
+    const isPowerOfTwo = (n: number) => Math.log2(n) % 1 == 0;
+    
     const [nx, ny] = [input.realTexture.width, input.realTexture.height];
-    const [mx, my] = [getM(nx), getM(ny)];
+    
+    // const bluestein = !isPowerOfTwo(nx) || !isPowerOfTwo(ny);
+    const bluestein = false;
+
+    const [mx, my] = bluestein
+      ? [getM(nx), getM(ny)]
+      : [nx, ny];
 
     console.log(nx, ny);
     console.log(mx, my);
@@ -254,11 +261,13 @@ export class FourierTransform extends Effect<Input, Output> {
       usage: GPUBufferUsage.STORAGE
     });
 
-    const chirpKernelBuffer = this.device.createBuffer({
-      label: "chirpKernelBuffer",
-      size: mx * my * 4 * 2,
-      usage: GPUBufferUsage.STORAGE
-    });
+    const chirpKernelBuffer = bluestein
+      ? this.device.createBuffer({
+        label: "chirpKernelBuffer",
+        size: mx * my * 4 * 2,
+        usage: GPUBufferUsage.STORAGE
+      })
+      : null;
 
     const uniformsBuffer = this.device.createBuffer({
       label: "uniformsBuffer",
@@ -291,7 +300,8 @@ export class FourierTransform extends Effect<Input, Output> {
     this.device.queue.writeBuffer(uniformsBuffer, 0, new Uint32Array([
       nx, ny,
       mx, my,
-      input.inverse ? 1 : 0, 0,
+      input.inverse ? 1 : 0,
+      bluestein ? 1 : 0,
       0, 0
     ]));
 
@@ -335,7 +345,7 @@ export class FourierTransform extends Effect<Input, Output> {
         entries: [
           {
             binding: 0,
-            resource: chirpKernelBuffer
+            resource: chirpKernelBuffer!
           }
         ]
       });
@@ -425,7 +435,7 @@ export class FourierTransform extends Effect<Input, Output> {
           },
           {
             binding: 1,
-            resource: chirpKernelBuffer
+            resource: chirpKernelBuffer!
           }
         ]
       });
@@ -439,29 +449,38 @@ export class FourierTransform extends Effect<Input, Output> {
       pass.end();
     };
 
-    // generate chirp stuff
-    doChirpGenerationPass();
-
-    // fft the chirp kernel
-    doRegularPass(this.kernelHorizontalPipeline, chirpKernelBuffer, "horizontal");
-    doRegularPass(this.kernelVerticalPipeline, chirpKernelBuffer, "vertical");
-
-    // generate the complex image
-    doBeginPass();
-
-    // fft the complex image
-    doRegularPass(this.imageHorizontalPipeline, complexImageBuffer, "horizontal");
-    doRegularPass(this.imageVerticalPipeline, complexImageBuffer, "vertical");
-
-    // convolve the complex image and chirp kernel
-    doConvolvePass();
-
-    // inverse fft the convolved complex image
-    doRegularPass(this.imageInverseHorizontalPipeline, complexImageBuffer, "horizontal");
-    doRegularPass(this.imageInverseVerticalPipeline, complexImageBuffer, "vertical");
-
-    // put the complex image into the two output textures
-    doEndPass();
+    if (bluestein) {
+      // generate chirp stuff
+      doChirpGenerationPass();
+  
+      // fft the chirp kernel
+      doRegularPass(this.kernelHorizontalPipeline, chirpKernelBuffer!, "horizontal");
+      doRegularPass(this.kernelVerticalPipeline, chirpKernelBuffer!, "vertical");
+  
+      // generate the complex image
+      doBeginPass();
+  
+      // fft the complex image
+      doRegularPass(this.imageHorizontalPipeline, complexImageBuffer, "horizontal");
+      doRegularPass(this.imageVerticalPipeline, complexImageBuffer, "vertical");
+  
+      // convolve the complex image and chirp kernel
+      doConvolvePass();
+  
+      // inverse fft the convolved complex image
+      doRegularPass(this.imageInverseHorizontalPipeline, complexImageBuffer, "horizontal");
+      doRegularPass(this.imageInverseVerticalPipeline, complexImageBuffer, "vertical");
+      
+      // put the complex image into the two output textures
+      doEndPass();
+    } else {
+      doBeginPass();
+      
+      doRegularPass(!input.inverse ? this.imageHorizontalPipeline : this.imageInverseHorizontalPipeline, complexImageBuffer, "horizontal");
+      doRegularPass(!input.inverse ? this.imageVerticalPipeline : this.imageInverseVerticalPipeline, complexImageBuffer, "vertical");
+      
+      doEndPass();
+    }
 
     this.device.queue.submit([encoder.finish()]);
 

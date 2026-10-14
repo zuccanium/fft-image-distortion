@@ -1,14 +1,15 @@
 // a lot of code used https://compute.toys/view/1187 as a heavy reference
 // credit to that person this wouldve been much harder without them
 
-const WORKGROUP_SIZE = 256;
+const WORKGROUP_SIZE = 128;
 const PI = 3.14159;
 const CHANNELS = 3;
 
 struct Uniforms {
   n: vec2u,
   m: vec2u,
-  inverse: u32
+  inverse: u32,
+  bluestein: u32
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -94,7 +95,7 @@ fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse
     let j = local_index + i * WORKGROUP_SIZE;
     let coord = axis * j + (1 - axis) * workgroup_index;
     
-    fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(1.0, f32(n), inverse && false);
+    fft_buffer[coord_to_index(coord) + offset] = temp[j] / sqrt(f32(n));
   }
 }
 
@@ -167,8 +168,10 @@ fn fft_begin(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var channel = 0u; channel < CHANNELS; channel++) {
     var val = vec2f(color_real[channel], color_imag[channel]);
 
-    val = mul(val, chirp_x_factor);
-    val = mul(val, chirp_y_factor);
+    if (uniforms.bluestein == 1) {
+      val = mul(val, chirp_x_factor);
+      val = mul(val, chirp_y_factor);
+    }
 
     fft_buffer[coord_channel_to_index(coord, channel)] = val;
   }
@@ -274,8 +277,10 @@ fn fft_end(@builtin(global_invocation_id) id: vec3u) {
 
     var val = fft_buffer[coord_channel_to_index(coord, channel)];
 
-    val = mul(val, chirp_x[coord.x]);
-    val = mul(val, chirp_y[coord.y]);
+    if (uniforms.bluestein == 1) {
+      val = mul(val, chirp_x[coord.x]);
+      val = mul(val, chirp_y[coord.y]);
+    }
 
     color_real[channel] = val.x;
     color_imag[channel] = val.y;
