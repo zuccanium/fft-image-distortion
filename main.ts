@@ -101,9 +101,6 @@ async function main() {
         continue;
 
       uintBuffer[ptr++] = Math.round(floatBuffer[i] * 255);
-
-      if (i < 10 && i % 4 != 3 && log && floatBuffer[i] > 0)
-        console.log(name, i, floatBuffer[i]);
     }
 
     const outputPngData = await sharp(uintBuffer, {

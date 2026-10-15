@@ -233,15 +233,14 @@ export class FourierTransform extends Effect<Input, Output> {
     
     const [nx, ny] = [input.realTexture.width, input.realTexture.height];
     
-    // const bluestein = !isPowerOfTwo(nx) || !isPowerOfTwo(ny);
-    const bluestein = true;
+    const bluestein = !isPowerOfTwo(nx) || !isPowerOfTwo(ny);
 
     const [mx, my] = bluestein
       ? [getM(nx), getM(ny)]
       : [nx, ny];
 
-    console.log(nx, ny);
-    console.log(mx, my);
+    // console.log(nx, ny);
+    // console.log(mx, my);
     
     const complexImageBuffer = this.device.createBuffer({
       label: "complexImageBuffer",

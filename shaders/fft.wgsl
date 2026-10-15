@@ -28,8 +28,8 @@ struct Uniforms {
 @group(5) @binding(0) var<storage, read_write> complex_image: array<vec2f>;
 @group(5) @binding(1) var<storage, read_write> chirp_kernel: array<vec2f>;
 
-var<workgroup> temp: array<vec2f, 1024>;
-var<workgroup> temp_source: array<vec2f, 1024>;
+var<workgroup> temp: array<vec2f, 2048>;
+var<workgroup> temp_source: array<vec2f, 2048>;
 
 fn reverse_bits(x: u32, log2n: u32) -> u32 {
   return reverseBits(x) >> (32 - log2n);
@@ -117,11 +117,7 @@ fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse
     
     let factor = select(f32(n), 1f, inverse);
 
-    // fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(sqrt(f32(n), f32(n), (select(0u, 1u, inverse) ^ uniforms.inverse) == 1u);
-    // fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(1f, f32(n), inverse);
     fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(1f, factor, normalize);
-    // fft_buffer[coord_to_index(coord) + offset] = temp[j] / sqrt(f32(n));
-    // fft_buffer[coord_to_index(coord) + offset] = temp[j];
   }
 }
 
@@ -297,14 +293,8 @@ fn fft_end(@builtin(global_invocation_id) id: vec3u) {
   color_imag.a = 1;
 
   for (var channel = 0u; channel < CHANNELS; channel++) {
-    // 128x128 (256x256) -> * 256 * 256 (2^16)
-    // 128x256 (256x512) -> * 16 (2^4)
-    // 256x256 (512x512) -> / 256 (2^-8)
-    // var scale = select(1f, 1f / f32(uniforms.m.x * uniforms.m.y), true);
-
     var val = fft_buffer[coord_channel_to_index(coord, channel)];
 
-    // val *= select(1f, 1f / pow(f32(uniforms.m.x * uniforms.m.y), 2), uniforms.inverse == 1u);
     val *= f32(uniforms.m.x) / f32(uniforms.n.x);
     val *= f32(uniforms.m.y) / f32(uniforms.n.y);
 
