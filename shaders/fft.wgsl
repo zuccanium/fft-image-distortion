@@ -1,7 +1,7 @@
 // a lot of code used https://compute.toys/view/1187 as a heavy reference
 // credit to that person this wouldve been much harder without them
 
-const WORKGROUP_SIZE = 128;
+const WORKGROUP_SIZE = 256;
 const PI = 3.14159;
 const CHANNELS = 3;
 
@@ -28,7 +28,8 @@ struct Uniforms {
 @group(5) @binding(0) var<storage, read_write> complex_image: array<vec2f>;
 @group(5) @binding(1) var<storage, read_write> chirp_kernel: array<vec2f>;
 
-var<workgroup> temp: array<vec2f, 512>;
+var<workgroup> temp: array<vec2f, 1024>;
+var<workgroup> temp_source: array<vec2f, 1024>;
 
 fn reverse_bits(x: u32, log2n: u32) -> u32 {
   return reverseBits(x) >> (32 - log2n);
@@ -54,11 +55,21 @@ fn generate_chirp(t: f32, n: f32) -> vec2f {
   return complex_angle(PI * t * t / n);
 }
 
-fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse: bool) {
-  let n = dot(uniforms.m * axis, vec2u(1, 1));
-  let log2n = u32(log2(f32(n)));
+fn generate_twiddle(k: u32, n: u32, inverse: bool) -> vec2f {
+  return complex_angle(select(-1.0, 1.0, inverse) * 2.0 * PI / f32(n) * f32(k));
+}
 
-  for (var i = 0u; i < n / WORKGROUP_SIZE; i++) {
+fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse: bool, normalize: bool) {
+  let n = dot(uniforms.m * axis, vec2u(1, 1));
+  
+  if (local_index >= n) {
+    return;
+  }
+  
+  let log2n = u32(log2(f32(n)));
+  let iterations_per_thread = u32(ceil(f32(n) / WORKGROUP_SIZE));
+
+  for (var i = 0u; i < iterations_per_thread; i++) {
     let j = local_index + i * WORKGROUP_SIZE;
     let coord = axis * j + (1 - axis) * workgroup_index;
 
@@ -69,33 +80,48 @@ fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse
 
   workgroupBarrier();
 
-  let d = select(-1.0, 1.0, inverse);
+  for (var stage = 0u; stage < log2n; stage++) {
+    let halfSize = 1u << stage;
+    let size = 2 * halfSize;
 
-  // this section is pretty much copy and pasted from the source at the top
-  // sorry
-  for (var p = 0u; p < log2n; p++) {
-    let s = 1u << p;
-
-    for (var i = 0u; i < n / WORKGROUP_SIZE / 2; i++) {
+    for (var i = 0u; i < iterations_per_thread; i++) {
       let j = local_index + i * WORKGROUP_SIZE;
-      let k = j & (s - 1);
-      let k0 = ((j >> p) << (p + 1)) + k;
-      let k1 = k0 + s;
-      let x0 = temp[k0];
-      let x1 = mul(complex_angle(d * 2.0 * PI / f32(s * 2) * f32(k)), temp[k1]);
+      
+      let is_multiplier = (j >> stage) % 2 == 1;
+      let k = j % halfSize;
+      
+      let w = generate_twiddle(k, size, inverse);
 
-      temp[k0] = x0 + x1;
-      temp[k1] = x0 - x1;
+      temp_source[j] = mul(temp[j], select(vec2f(1, 0), w, is_multiplier));
+    }
+
+    workgroupBarrier();
+
+    for (var i = 0u; i < iterations_per_thread; i++) {
+      let j = local_index + i * WORKGROUP_SIZE;
+      
+      let is_down = (j >> stage) % 2 == 1;
+
+      let k0 = j;
+      let k1 = select(j + halfSize, j - halfSize, is_down);
+
+      temp[j] = select(1f, -1f, is_down) * temp_source[k0] + temp_source[k1];
     }
 
     workgroupBarrier();
   }
 
-  for (var i = 0u; i < n / WORKGROUP_SIZE; i++) {
+  for (var i = 0u; i < iterations_per_thread; i++) {
     let j = local_index + i * WORKGROUP_SIZE;
     let coord = axis * j + (1 - axis) * workgroup_index;
     
-    fft_buffer[coord_to_index(coord) + offset] = temp[j] / sqrt(f32(n));
+    let factor = select(f32(n), 1f, inverse);
+
+    // fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(sqrt(f32(n), f32(n), (select(0u, 1u, inverse) ^ uniforms.inverse) == 1u);
+    // fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(1f, f32(n), inverse);
+    fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(1f, factor, normalize);
+    // fft_buffer[coord_to_index(coord) + offset] = temp[j] / sqrt(f32(n));
+    // fft_buffer[coord_to_index(coord) + offset] = temp[j];
   }
 }
 
@@ -184,7 +210,8 @@ fn fft_complex_image(local_index: u32, workgroup_index: u32, axis: vec2u, invers
       local_index,
       workgroup_index,
       axis,
-      inverse
+      inverse,
+      true
     );
   }
 }
@@ -194,7 +221,7 @@ fn fft_kernel_horizontal(
   @builtin(local_invocation_index) local_index: u32,
   @builtin(workgroup_id) workgroup_id: vec3u
 ) {
-  fft(0, local_index, workgroup_id.x, vec2u(1, 0), false);
+  fft(0, local_index, workgroup_id.x, vec2u(1, 0), false, true);
 }
 
 @compute @workgroup_size(WORKGROUP_SIZE)
@@ -202,7 +229,7 @@ fn fft_kernel_vertical(
   @builtin(local_invocation_index) local_index: u32,
   @builtin(workgroup_id) workgroup_id: vec3u
 ) {
-  fft(0, local_index, workgroup_id.x, vec2u(0, 1), false);
+  fft(0, local_index, workgroup_id.x, vec2u(0, 1), false, true);
 }
 
 @compute @workgroup_size(WORKGROUP_SIZE)
@@ -276,6 +303,14 @@ fn fft_end(@builtin(global_invocation_id) id: vec3u) {
     // var scale = select(1f, 1f / f32(uniforms.m.x * uniforms.m.y), true);
 
     var val = fft_buffer[coord_channel_to_index(coord, channel)];
+
+    // val *= select(1f, 1f / pow(f32(uniforms.m.x * uniforms.m.y), 2), uniforms.inverse == 1u);
+    val *= f32(uniforms.m.x) / f32(uniforms.n.x);
+    val *= f32(uniforms.m.y) / f32(uniforms.n.y);
+
+    if (uniforms.inverse == 1u) {
+      val *= f32(uniforms.n.x) * f32(uniforms.n.y);
+    }
 
     if (uniforms.bluestein == 1) {
       val = mul(val, chirp_x[coord.x]);

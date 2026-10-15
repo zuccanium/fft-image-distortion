@@ -234,7 +234,7 @@ export class FourierTransform extends Effect<Input, Output> {
     const [nx, ny] = [input.realTexture.width, input.realTexture.height];
     
     // const bluestein = !isPowerOfTwo(nx) || !isPowerOfTwo(ny);
-    const bluestein = false;
+    const bluestein = true;
 
     const [mx, my] = bluestein
       ? [getM(nx), getM(ny)]
