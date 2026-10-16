@@ -30,14 +30,14 @@ async function main() {
   });
 
   const yuvToRgbaModule = device.createShaderModule({
-    code: await Deno.readTextFile("shaders/decodeI444.wgsl")
+    code: await Deno.readTextFile("shaders/decodeYUV.wgsl")
   });
 
   const yuvToRgbaPipeline = device.createComputePipeline({
     layout: "auto",
     compute: {
       module: yuvToRgbaModule,
-      entryPoint: "decode"
+      entryPoint: "decodeYUV"
     }
   });
 
@@ -67,7 +67,7 @@ async function main() {
 
       await frame.copyTo(imageData);
 
-      if (frame.format == "I444") {
+      if (["I444", "I420"].includes(frame.format!)) {
         const buffer = device.createBuffer({
           usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
           size: Math.ceil(imageData.byteLength / 4) * 4
@@ -82,8 +82,19 @@ async function main() {
             depthOrArrayLayers: 1
           }
         });
+
+        const uniformsBuffer = device.createBuffer({
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          size: 2 * 4
+        });
+
+        const uniforms = new Uint32Array([
+          frame.format == "I444" ? 1 : 0,
+          frame.format == "I420" ? 1 : 0
+        ]);
         
         device.queue.writeBuffer(buffer, 0, imageData);
+        device.queue.writeBuffer(uniformsBuffer, 0, uniforms);
 
         const encoder = device.createCommandEncoder();
 
@@ -94,10 +105,14 @@ async function main() {
           entries: [
             {
               binding: 0,
-              resource: buffer
+              resource: uniformsBuffer
             },
             {
               binding: 1,
+              resource: buffer
+            },
+            {
+              binding: 2,
               resource: texture
             }
           ]
@@ -111,6 +126,8 @@ async function main() {
         device.queue.submit([encoder.finish()]);
 
         yield texture;
+      } else {
+        throw new Error(`unrecognized format ${frame.format}`);
       }
 
       frame.close();
@@ -226,7 +243,7 @@ async function main() {
   
   let i = 0;
   
-  for await (const textureFrame of readVideoTextures("hibestie")) {
+  for await (const textureFrame of readVideoTextures("moosmall")) {
     const blackTexture = device.createTexture({
       format: "rgba8unorm",
       usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
@@ -255,7 +272,7 @@ async function main() {
       inverse: true
     });
 
-    writeTexture(timeRealTexture, `hibestie/${i}`);
+    writeTexture(timeRealTexture, `moo/${i}`);
 
     i++;
   }

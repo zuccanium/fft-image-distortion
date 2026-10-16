@@ -239,8 +239,7 @@ export class FourierTransform extends Effect<Input, Output> {
       ? [getM(nx), getM(ny)]
       : [nx, ny];
 
-    // console.log(nx, ny);
-    // console.log(mx, my);
+    console.log(mx, my);
     
     const complexImageBuffer = this.device.createBuffer({
       label: "complexImageBuffer",
