@@ -2,6 +2,8 @@ import { Effect } from "../infrastructure/Effect.ts";
 
 interface Input {
   texture: GPUTexture;
+  offset1: [number, number];
+  offset2: [number, number];
 };
 
 interface Output {
@@ -41,34 +43,47 @@ export class Offset extends Effect<Input, Output> {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC
     });
 
-    const doEndPass = () => {
-      const encoder = this.device.createCommandEncoder();
+    const uniformsBuffer = this.device.createBuffer({
+      label: "uniformsBuffer",
+      size: 2 * 2 * 4,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.UNIFORM
+    });
 
-      const bindGroup = this.device.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          {
-            binding: 0,
-            resource: input.texture
-          },
-          {
-            binding: 1,
-            resource: outputTexture
-          }
-        ]
-      });
+    const uniforms = new Int32Array([
+      ...input.offset1,
+      ...input.offset2
+    ]);
 
-      const pass = encoder.beginComputePass();
+    this.device.queue.writeBuffer(uniformsBuffer, 0, uniforms);
 
-      pass.setPipeline(this.pipeline);
-      pass.setBindGroup(0, bindGroup);
-      pass.dispatchWorkgroups(Math.ceil(input.texture.width / 16), Math.ceil(input.texture.height / 16), 1);
-      pass.end();
-      
-      this.device.queue.submit([encoder.finish()]);
-    };
+    const encoder = this.device.createCommandEncoder();
 
-    doEndPass();
+    const bindGroup = this.device.createBindGroup({
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 0,
+          resource: uniformsBuffer
+        },
+        {
+          binding: 1,
+          resource: input.texture
+        },
+        {
+          binding: 2,
+          resource: outputTexture
+        }
+      ]
+    });
+
+    const pass = encoder.beginComputePass();
+
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(input.texture.width / 16), Math.ceil(input.texture.height / 16), 1);
+    pass.end();
+    
+    this.device.queue.submit([encoder.finish()]);
 
     return {
       texture: outputTexture

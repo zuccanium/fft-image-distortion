@@ -483,6 +483,11 @@ export class FourierTransform extends Effect<Input, Output> {
 
     this.device.queue.submit([encoder.finish()]);
 
+    complexImageBuffer.destroy();
+    chirpXBuffer.destroy();
+    chirpYBuffer.destroy();
+    chirpKernelBuffer?.destroy();
+
     return {
       realTexture: outputRealTexture,
       imagTexture: outputImagTexture

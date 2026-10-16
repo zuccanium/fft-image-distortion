@@ -1,6 +1,10 @@
 import sharp from "npm:sharp";
 import { FourierTransform } from "./effects/FourierTransform.ts";
 import { Offset } from "./effects/Offset.ts";
+import { Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample } from "npm:mediabunny";
+import { polyfillWebCodecsApi } from "npm:webcodecs-polyfill";
+
+polyfillWebCodecsApi();
 
 async function main() {
   const adapter = await navigator.gpu.requestAdapter({});
@@ -58,7 +62,7 @@ async function main() {
     return texture;
   };
 
-  const writeTexture = async (texture: GPUTexture, name: string, log: boolean = false) => {
+  const readTextureData = async (texture: GPUTexture) => {
     const bytesPerRow = Math.ceil(4 * 4 * texture.width / 256) * 256;
     const bufferSize = bytesPerRow * texture.height;
     
@@ -94,6 +98,9 @@ async function main() {
     const floatBuffer = new Float32Array(outputBuffer.getMappedRange());
     const uintBuffer = new Uint8Array(floatBuffer.length);
 
+    // outputBuffer.unmap();
+    // outputBuffer.destroy();
+
     let ptr = 0;
 
     for (let i = 0; i < floatBuffer.length; i++) {
@@ -102,6 +109,12 @@ async function main() {
 
       uintBuffer[ptr++] = Math.round(floatBuffer[i] * 255);
     }
+
+    return uintBuffer;
+  }
+
+  const writeTexture = async (texture: GPUTexture, name: string) => {
+    const uintBuffer = await readTextureData(texture);
 
     const outputPngData = await sharp(uintBuffer, {
       raw: {
@@ -114,9 +127,6 @@ async function main() {
       .toBuffer();
 
     await Deno.writeFile(`./output/${name}.png`, outputPngData);
-
-    outputBuffer.unmap();
-    outputBuffer.destroy();
   };
 
   const inputTexture = await readTexture("resized_input_aki_small");
@@ -131,27 +141,74 @@ async function main() {
     }
   });
 
+  const output = new Output({
+    format: new Mp4OutputFormat(),
+    target: new BufferTarget()
+  });
+
+  const videoSource = new VideoSampleSource({
+    codec: "avc",
+    quality: new Quality("very-high")
+  });
+
+  output.addVideoTrack(videoSource);
+
+  await output.start();
+
   const fourierTransform = new FourierTransform();
+  const offset = new Offset();
 
   await fourierTransform.init(device);
-
+  await offset.init(device);
+  
   const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
     realTexture: inputTexture,
     imagTexture: blackTexture,
     inverse: false
   });
 
-  writeTexture(freqRealTexture, "freq-real", true);
-  writeTexture(freqImagTexture, "freq-imag");
+  for (let i = 0; i < 10; i++) {
+    const { texture: offsetFreqRealTexture } = offset.run({
+      offset1: [0, i],
+      offset2: [-2, -1],
+      texture: freqRealTexture
+    });
 
-  const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
-    realTexture: freqRealTexture,
-    imagTexture: freqImagTexture,
-    inverse: true
-  });
+    const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
+      realTexture: offsetFreqRealTexture,
+      imagTexture: freqImagTexture,
+      inverse: true
+    });
 
-  writeTexture(timeRealTexture, "time-real", true);
-  writeTexture(timeImagTexture, "time-imag");
+    const buffer = await readTextureData(timeRealTexture);
+
+    const frame = new VideoFrame(buffer, {
+      format: "RGBA",
+      codedWidth: timeRealTexture.width,
+      codedHeight: timeRealTexture.height,
+      timestamp: i * 1000 * 1000 * 0.25,
+      duration: 1000 * 1000 * 0.25
+    });
+
+    const sample = new VideoSample(frame, {
+      timestamp: i * 0.25,
+      duration: 0.25
+    });
+
+    await videoSource.add(sample);
+
+    sample.close();
+  }
+
+  await videoSource.close();
+  await output.finalize();
+  
+  const { buffer } = output.target;
+
+  if (!buffer)
+    throw new Error("no buffer");
+
+  await Deno.writeFile("./output/buh.mp4", new Uint8Array(buffer));
 }
 
 main();
