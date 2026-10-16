@@ -1,7 +1,7 @@
 import sharp from "npm:sharp";
 import { FourierTransform } from "./effects/FourierTransform.ts";
 import { Offset } from "./effects/Offset.ts";
-import { Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample } from "npm:mediabunny";
+import { Input, Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample, BlobSource, Mp4InputFormat, VideoSampleSink } from "npm:mediabunny";
 import { polyfillWebCodecsApi } from "npm:webcodecs-polyfill";
 
 polyfillWebCodecsApi();
@@ -28,6 +28,95 @@ async function main() {
   device.addEventListener("uncapturederror", e => {
     console.error(e.error);
   });
+
+  const yuvToRgbaModule = device.createShaderModule({
+    code: await Deno.readTextFile("shaders/decodeI444.wgsl")
+  });
+
+  const yuvToRgbaPipeline = device.createComputePipeline({
+    layout: "auto",
+    compute: {
+      module: yuvToRgbaModule,
+      entryPoint: "decode"
+    }
+  });
+
+  const readVideoTextures = async function*(name: string) {
+    const videoBytes = await Deno.readFile(`./images/${name}.mp4`);
+    const videoBlob = new Blob([videoBytes], { type: "application/mp4" });
+
+    const input = new Input({
+      source: new BlobSource(videoBlob),
+      formats: [new Mp4InputFormat()]
+    });
+
+    const videoTrack = await input.getPrimaryVideoTrack();
+
+    if (!videoTrack)
+      throw new Error("");
+
+    const displayWidth = await videoTrack.getDisplayWidth();
+    const displayHeight = await videoTrack.getDisplayHeight();
+
+    const sink = new VideoSampleSink(videoTrack);
+
+    for await (const sample of sink.samples()) {
+      const frame = sample.toVideoFrame();
+
+      const imageData = new Uint8Array(Math.ceil(frame.allocationSize() / 4) * 4);
+
+      await frame.copyTo(imageData);
+
+      if (frame.format == "I444") {
+        const buffer = device.createBuffer({
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+          size: Math.ceil(imageData.byteLength / 4) * 4
+        });
+
+        const texture = device.createTexture({
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC,
+          format: "rgba32float",
+          size: {
+            width: displayWidth,
+            height: displayHeight,
+            depthOrArrayLayers: 1
+          }
+        });
+        
+        device.queue.writeBuffer(buffer, 0, imageData);
+
+        const encoder = device.createCommandEncoder();
+
+        const pass = encoder.beginComputePass();
+
+        const bindGroup = device.createBindGroup({
+          layout: yuvToRgbaPipeline.getBindGroupLayout(0),
+          entries: [
+            {
+              binding: 0,
+              resource: buffer
+            },
+            {
+              binding: 1,
+              resource: texture
+            }
+          ]
+        });
+
+        pass.setPipeline(yuvToRgbaPipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.dispatchWorkgroups(Math.ceil(displayWidth / 16), Math.ceil(displayHeight / 16), 1);
+        pass.end();
+
+        device.queue.submit([encoder.finish()]);
+
+        yield texture;
+      }
+
+      frame.close();
+      sample.close();
+    }
+  };
 
   const readTexture = async (name: string) => {
     const imageBytes = await Deno.readFile(`./images/${name}.png`);
@@ -129,48 +218,34 @@ async function main() {
     await Deno.writeFile(`./output/${name}.png`, outputPngData);
   };
 
-  const inputTexture = await readTexture("resized_input_aki_small");
-
-  const blackTexture = device.createTexture({
-    format: "rgba8unorm",
-    usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
-    size: {
-      width: inputTexture.width,
-      height: inputTexture.height,
-      depthOrArrayLayers: 1
-    }
-  });
-
-  const output = new Output({
-    format: new Mp4OutputFormat(),
-    target: new BufferTarget()
-  });
-
-  const videoSource = new VideoSampleSource({
-    codec: "avc",
-    quality: new Quality("very-high")
-  });
-
-  output.addVideoTrack(videoSource);
-
-  await output.start();
-
   const fourierTransform = new FourierTransform();
   const offset = new Offset();
 
   await fourierTransform.init(device);
   await offset.init(device);
   
-  const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
-    realTexture: inputTexture,
-    imagTexture: blackTexture,
-    inverse: false
-  });
+  let i = 0;
+  
+  for await (const textureFrame of readVideoTextures("hibestie")) {
+    const blackTexture = device.createTexture({
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
+      size: {
+        width: textureFrame.width,
+        height: textureFrame.height,
+        depthOrArrayLayers: 1
+      }
+    });
 
-  for (let i = 0; i < 10; i++) {
+    const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
+      realTexture: textureFrame,
+      imagTexture: blackTexture,
+      inverse: false
+    });
+
     const { texture: offsetFreqRealTexture } = offset.run({
-      offset1: [0, i],
-      offset2: [-2, -1],
+      offset1: [0, 4],
+      offset2: [-1, -2],
       texture: freqRealTexture
     });
 
@@ -180,35 +255,10 @@ async function main() {
       inverse: true
     });
 
-    const buffer = await readTextureData(timeRealTexture);
+    writeTexture(timeRealTexture, `hibestie/${i}`);
 
-    const frame = new VideoFrame(buffer, {
-      format: "RGBA",
-      codedWidth: timeRealTexture.width,
-      codedHeight: timeRealTexture.height,
-      timestamp: i * 1000 * 1000 * 0.25,
-      duration: 1000 * 1000 * 0.25
-    });
-
-    const sample = new VideoSample(frame, {
-      timestamp: i * 0.25,
-      duration: 0.25
-    });
-
-    await videoSource.add(sample);
-
-    sample.close();
+    i++;
   }
-
-  await videoSource.close();
-  await output.finalize();
-  
-  const { buffer } = output.target;
-
-  if (!buffer)
-    throw new Error("no buffer");
-
-  await Deno.writeFile("./output/buh.mp4", new Uint8Array(buffer));
 }
 
 main();
