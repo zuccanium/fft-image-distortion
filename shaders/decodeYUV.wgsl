@@ -7,6 +7,12 @@ struct Uniforms {
 @group(0) @binding(1) var<storage, read> input_buffer: array<u32>;
 @group(0) @binding(2) var output_texture: texture_storage_2d<rgba32float, write>;
 
+const bt601: mat3x3f = mat3x3f(
+  1f,             1f,     1f,
+  0f,     -0.344136f, 1.772f,
+  1.402f, -0.714136f,     0f
+);
+
 fn read_byte(index: u32) -> u32 {
   let u8s = unpack4xU8(input_buffer[index / 4]);
   let value = u8s[index % 4];
@@ -27,34 +33,23 @@ fn decodeYUV(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let planeStride = dimensions.x * dimensions.y;
 
-  var rgba = vec4f();
+  var y = 0f;
+  var u = 0f;
+  var v = 0f;
 
   if (uniforms.isI444 == 1u) {
-    let y = f32(read_byte(index + planeStride * 0)) / 255f;
-    let u = f32(read_byte(index + planeStride * 1)) / 255f - 0.5f;
-    let v = f32(read_byte(index + planeStride * 2)) / 255f - 0.5f;
-
-    rgba = vec4f(
-      y + 1.402f * v,
-      y - 0.344f * u - 0.714f * v,
-      y + 1.772f * u,
-      1f
-    );
+    y = f32(read_byte(index + planeStride * 0)) / 255f;
+    u = f32(read_byte(index + planeStride * 1)) / 255f;
+    v = f32(read_byte(index + planeStride * 2)) / 255f;
   } else if (uniforms.isI420 == 1u) {
-    let y = f32(read_byte(index)) / 255f;
+    let packedIndex = coord.y / 4 * dimensions.x + coord.x / 2;
     
-    let byteShift = 2 * (planeStride % 4);
-    
-    let u = f32((read_byte(index + planeStride) >> byteShift) % 4) / 4f - 0.5f;
-    let v = f32((read_byte(index + planeStride + planeStride / 4) >> byteShift) % 4) / 4f - 0.5f;
-
-    rgba = vec4f(
-      y + 1.402f * v,
-      y - 0.344f * u - 0.714f * v,
-      y + 1.772f * u,
-      1f
-    );
+    y = f32(read_byte(index)) / 255f;
+    u = f32(read_byte(packedIndex + planeStride)) / 255f;
+    v = f32(read_byte(packedIndex + planeStride + planeStride / 4)) / 255f;
   }
 
-  textureStore(output_texture, coord, rgba);
+  let rgba = vec4f(bt601 * vec3f(y, u - 0.5f, v - 0.5f), 1f);
+
+  textureStore(output_texture, coord, clamp(rgba, vec4f(0f), vec4f(1f)));
 }

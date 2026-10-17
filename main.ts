@@ -1,8 +1,10 @@
 import sharp from "npm:sharp";
 import { FourierTransform } from "./effects/FourierTransform.ts";
 import { Offset } from "./effects/Offset.ts";
+import { CartesianToPolar } from "./effects/CartesianToPolar.ts";
 import { Input, Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample, BlobSource, Mp4InputFormat, VideoSampleSink } from "npm:mediabunny";
 import { polyfillWebCodecsApi } from "npm:webcodecs-polyfill";
+import { Cooker } from "./effects/Cooker.ts";
 
 polyfillWebCodecsApi();
 
@@ -213,6 +215,7 @@ async function main() {
       if (Math.floor(i / 4) % (bytesPerRow / 16) >= texture.width)
         continue;
 
+      // uintBuffer[ptr++] = Math.min(Math.max(Math.round(floatBuffer[i] * 255), 0), 255);
       uintBuffer[ptr++] = Math.round(floatBuffer[i] * 255);
     }
 
@@ -237,10 +240,14 @@ async function main() {
 
   const fourierTransform = new FourierTransform();
   const offset = new Offset();
+  const cartesianToPolar = new CartesianToPolar();
+  const cooker = new Cooker();
 
   await fourierTransform.init(device);
   await offset.init(device);
-  
+  await cartesianToPolar.init(device);
+  await cooker.init(device);
+
   let i = 0;
   
   for await (const textureFrame of readVideoTextures("moosmall")) {
@@ -260,17 +267,27 @@ async function main() {
       inverse: false
     });
 
-    const { texture: offsetFreqRealTexture } = offset.run({
-      offset1: [0, 4],
-      offset2: [-1, -2],
-      texture: freqRealTexture
+    const { textureReal: textureCookedReal, textureImag: textureCookedImag } = cooker.run({
+      textureReal: freqRealTexture,
+      textureImag: freqImagTexture
     });
 
+    // const { texture: offsetFreqRealTexture } = offset.run({
+    //   offset1: [0, 4],
+    //   offset2: [-1, -2],
+    //   texture: textureCookedReal
+    // });
+
     const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
-      realTexture: offsetFreqRealTexture,
-      imagTexture: freqImagTexture,
+      realTexture: textureCookedReal,
+      imagTexture: textureCookedImag,
       inverse: true
     });
+
+    // const { textureR: freqTextureR, textureTheta: freqTextureTheta } = cartesianToPolar.run({
+    //   textureX: textureCookedReal,
+    //   textureY: textureCookedImag
+    // });
 
     writeTexture(timeRealTexture, `moo/${i}`);
 
