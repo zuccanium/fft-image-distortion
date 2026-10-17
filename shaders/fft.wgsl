@@ -14,22 +14,21 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
-@group(1) @binding(0) var input_texture_real: texture_2d<f32>;
-@group(1) @binding(1) var input_texture_imag: texture_2d<f32>;
+@group(0) @binding(1) var input_texture_real: texture_2d<f32>;
+@group(0) @binding(2) var input_texture_imag: texture_2d<f32>;
 
-@group(2) @binding(0) var<storage, read_write> chirp_x: array<vec2f>;
-@group(2) @binding(1) var<storage, read_write> chirp_y: array<vec2f>;
+@group(0) @binding(3) var output_texture_real: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(4) var output_texture_imag: texture_storage_2d<rgba32float, write>;
 
-@group(3) @binding(0) var output_texture_real: texture_storage_2d<rgba32float, write>;
-@group(3) @binding(1) var output_texture_imag: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(5) var<storage, read_write> chirp_x: array<vec2f>;
+@group(0) @binding(6) var<storage, read_write> chirp_y: array<vec2f>;
 
-@group(4) @binding(0) var<storage, read_write> fft_buffer: array<vec2f>;
+@group(1) @binding(0) var<storage, read_write> fft_buffer: array<vec2f>;
 
-@group(5) @binding(0) var<storage, read_write> complex_image: array<vec2f>;
-@group(5) @binding(1) var<storage, read_write> chirp_kernel: array<vec2f>;
+@group(2) @binding(0) var<storage, read_write> complex_image: array<vec2f>;
+@group(2) @binding(1) var<storage, read_write> chirp_kernel: array<vec2f>;
 
-var<workgroup> temp: array<vec2f, 2048>;
-var<workgroup> temp_source: array<vec2f, 2048>;
+var<workgroup> temp: array<vec2f, 4096>;
 
 fn reverse_bits(x: u32, log2n: u32) -> u32 {
   return reverseBits(x) >> (32 - log2n);
@@ -62,12 +61,8 @@ fn generate_twiddle(k: u32, n: u32, inverse: bool) -> vec2f {
 fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse: bool, normalize: bool) {
   let n = dot(uniforms.m * axis, vec2u(1, 1));
   
-  if (local_index >= n) {
-    return;
-  }
-  
   let log2n = u32(log2(f32(n)));
-  let iterations_per_thread = u32(ceil(f32(n) / WORKGROUP_SIZE));
+  let iterations_per_thread = n / WORKGROUP_SIZE;
 
   for (var i = 0u; i < iterations_per_thread; i++) {
     let j = local_index + i * WORKGROUP_SIZE;
@@ -86,26 +81,21 @@ fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse
 
     for (var i = 0u; i < iterations_per_thread; i++) {
       let j = local_index + i * WORKGROUP_SIZE;
-      
-      let is_multiplier = (j >> stage) % 2 == 1;
-      let k = j % halfSize;
-      
-      let w = generate_twiddle(k, size, inverse);
 
-      temp_source[j] = mul(temp[j], select(vec2f(1, 0), w, is_multiplier));
-    }
-
-    workgroupBarrier();
-
-    for (var i = 0u; i < iterations_per_thread; i++) {
-      let j = local_index + i * WORKGROUP_SIZE;
+      let is_top = (j >> stage) % 2 == 0;
       
-      let is_down = (j >> stage) % 2 == 1;
+      if (!is_top) {
+        continue;
+      }
 
       let k0 = j;
-      let k1 = select(j + halfSize, j - halfSize, is_down);
+      let k1 = j + halfSize;
 
-      temp[j] = select(1f, -1f, is_down) * temp_source[k0] + temp_source[k1];
+      let x0 = temp[k0];
+      let x1 = mul(temp[k1], generate_twiddle(k1 % halfSize, size, inverse));
+
+      temp[k0] = x0 + x1;
+      temp[k1] = x0 - x1;
     }
 
     workgroupBarrier();
@@ -119,6 +109,8 @@ fn fft(offset: u32, local_index: u32, workgroup_index: u32, axis: vec2u, inverse
 
     fft_buffer[coord_to_index(coord) + offset] = temp[j] / select(1f, factor, normalize);
   }
+
+  workgroupBarrier();
 }
 
 @compute @workgroup_size(16, 16)

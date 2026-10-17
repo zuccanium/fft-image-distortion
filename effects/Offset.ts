@@ -1,4 +1,5 @@
 import { Effect } from "../infrastructure/Effect.ts";
+import { readFile } from "node:fs/promises";
 
 interface Input {
   texture: GPUTexture;
@@ -16,7 +17,7 @@ export class Offset extends Effect<Input, Output> {
   public override async init(device: GPUDevice): Promise<void> {
     await super.init(device);
 
-    const shaderCode = await Deno.readTextFile("./shaders/offset.wgsl");
+    const shaderCode = await readFile("./shaders/offset.wgsl", "utf8");
     
     const module = device.createShaderModule({
       code: shaderCode

@@ -1,0 +1,27 @@
+{
+  "name": "deno-webgpu-test",
+  "version": "1.0.0",
+  "description": "",
+  "homepage": "https://github.com/zuccanium/deno-webgpu-test#readme",
+  "bugs": {
+    "url": "https://github.com/zuccanium/deno-webgpu-test/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zuccanium/deno-webgpu-test.git"
+  },
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "node main.ts"
+  },
+  "dependencies": {
+    "mediabunny": "^1.61.6",
+    "sharp": "^0.35.5",
+    "webgpu": "^0.6.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5"
+  }
+}

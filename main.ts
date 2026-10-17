@@ -1,12 +1,14 @@
-import sharp from "npm:sharp";
 import { FourierTransform } from "./effects/FourierTransform.ts";
 import { Offset } from "./effects/Offset.ts";
 import { CartesianToPolar } from "./effects/CartesianToPolar.ts";
-import { Input, Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample, BlobSource, Mp4InputFormat, VideoSampleSink } from "npm:mediabunny";
-import { polyfillWebCodecsApi } from "npm:webcodecs-polyfill";
+import { Input, Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample, BlobSource, Mp4InputFormat, VideoSampleSink } from "mediabunny";
 import { Cooker } from "./effects/Cooker.ts";
+import { create, globals } from "webgpu";
+import { readFile, writeFile } from "node:fs/promises";
+import sharp from "sharp";
 
-polyfillWebCodecsApi();
+Object.assign(globalThis, globals);
+const navigator = { gpu: create([]) };
 
 async function main() {
   const adapter = await navigator.gpu.requestAdapter({});
@@ -16,11 +18,14 @@ async function main() {
 
   const limit = 1024 * 1024 * 1024;
 
+  console.log(adapter.limits.maxBindGroups)
+
   const device = await adapter.requestDevice({
     requiredLimits: {
       maxBufferSize: limit,
       maxStorageBufferBindingSize: limit,
-      maxBindGroups: 8
+      maxComputeWorkgroupStorageSize: 49152,
+      maxBindGroups: 4
     },
   });
 
@@ -32,7 +37,7 @@ async function main() {
   });
 
   const yuvToRgbaModule = device.createShaderModule({
-    code: await Deno.readTextFile("shaders/decodeYUV.wgsl")
+    code: await readFile("shaders/decodeYUV.wgsl", "utf8")
   });
 
   const yuvToRgbaPipeline = device.createComputePipeline({
@@ -44,7 +49,7 @@ async function main() {
   });
 
   const readVideoTextures = async function*(name: string) {
-    const videoBytes = await Deno.readFile(`./images/${name}.mp4`);
+    const videoBytes = await readFile(`./images/${name}.mp4`, "utf8");
     const videoBlob = new Blob([videoBytes], { type: "application/mp4" });
 
     const input = new Input({
@@ -55,7 +60,7 @@ async function main() {
     const videoTrack = await input.getPrimaryVideoTrack();
 
     if (!videoTrack)
-      throw new Error("");
+      throw new Error("no video track");
 
     const displayWidth = await videoTrack.getDisplayWidth();
     const displayHeight = await videoTrack.getDisplayHeight();
@@ -138,7 +143,7 @@ async function main() {
   };
 
   const readTexture = async (name: string) => {
-    const imageBytes = await Deno.readFile(`./images/${name}.png`);
+    const imageBytes = await readFile(`./images/${name}.png`);
     const image = sharp(imageBytes);
     const imageData = await image.raw().toBuffer({ resolveWithObject: true });
 
@@ -235,7 +240,7 @@ async function main() {
       .png()
       .toBuffer();
 
-    await Deno.writeFile(`./output/${name}.png`, outputPngData);
+    await writeFile(`./output/${name}.png`, outputPngData);
   };
 
   const fourierTransform = new FourierTransform();
@@ -248,51 +253,82 @@ async function main() {
   await cartesianToPolar.init(device);
   await cooker.init(device);
 
-  let i = 0;
+  // let i = 0;
   
-  for await (const textureFrame of readVideoTextures("moosmall")) {
-    const blackTexture = device.createTexture({
-      format: "rgba8unorm",
-      usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
-      size: {
-        width: textureFrame.width,
-        height: textureFrame.height,
-        depthOrArrayLayers: 1
-      }
-    });
+  // for await (const textureFrame of readVideoTextures("moosmall")) {
+  //   const blackTexture = device.createTexture({
+  //     format: "rgba8unorm",
+  //     usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
+  //     size: {
+  //       width: textureFrame.width,
+  //       height: textureFrame.height,
+  //       depthOrArrayLayers: 1
+  //     }
+  //   });
 
-    const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
-      realTexture: textureFrame,
-      imagTexture: blackTexture,
-      inverse: false
-    });
+  //   const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
+  //     realTexture: textureFrame,
+  //     imagTexture: blackTexture,
+  //     inverse: false
+  //   });
 
-    const { textureReal: textureCookedReal, textureImag: textureCookedImag } = cooker.run({
-      textureReal: freqRealTexture,
-      textureImag: freqImagTexture
-    });
+  //   const { textureReal: textureCookedReal, textureImag: textureCookedImag } = cooker.run({
+  //     textureReal: freqRealTexture,
+  //     textureImag: freqImagTexture
+  //   });
 
-    // const { texture: offsetFreqRealTexture } = offset.run({
-    //   offset1: [0, 4],
-    //   offset2: [-1, -2],
-    //   texture: textureCookedReal
-    // });
+  //   // const { texture: offsetFreqRealTexture } = offset.run({
+  //   //   offset1: [0, 4],
+  //   //   offset2: [-1, -2],
+  //   //   texture: textureCookedReal
+  //   // });
 
-    const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
-      realTexture: textureCookedReal,
-      imagTexture: textureCookedImag,
-      inverse: true
-    });
+  //   const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
+  //     realTexture: textureCookedReal,
+  //     imagTexture: textureCookedImag,
+  //     inverse: true
+  //   });
 
-    // const { textureR: freqTextureR, textureTheta: freqTextureTheta } = cartesianToPolar.run({
-    //   textureX: textureCookedReal,
-    //   textureY: textureCookedImag
-    // });
+  //   // const { textureR: freqTextureR, textureTheta: freqTextureTheta } = cartesianToPolar.run({
+  //   //   textureX: textureCookedReal,
+  //   //   textureY: textureCookedImag
+  //   // });
 
-    writeTexture(timeRealTexture, `moo/${i}`);
+  //   writeTexture(timeRealTexture, `moo/${i}`);
 
-    i++;
-  }
+  //   i++;
+  // }
+
+  const texture = await readTexture("beachphoto");
+
+  const blackTexture = device.createTexture({
+    format: "rgba8unorm",
+    usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
+    size: {
+      width: texture.width,
+      height: texture.height,
+      depthOrArrayLayers: 1
+    }
+  });
+
+  const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
+    realTexture: texture,
+    imagTexture: blackTexture,
+    inverse: false
+  });
+  
+  const { textureReal: textureCookedReal, textureImag: textureCookedImag } = cooker.run({
+    textureReal: freqRealTexture,
+    textureImag: freqImagTexture
+  });
+
+  const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
+    realTexture: textureCookedReal,
+    imagTexture: textureCookedImag,
+    inverse: true
+  });
+
+  writeTexture(timeRealTexture, `buhh`);
 }
 
 main();

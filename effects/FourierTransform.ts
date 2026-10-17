@@ -1,4 +1,5 @@
 import { Effect } from "../infrastructure/Effect.ts";
+import { readFile } from "node:fs/promises";
 
 interface Input {
   realTexture: GPUTexture;
@@ -26,74 +27,39 @@ export class FourierTransform extends Effect<Input, Output> {
   private beginPipeline!: GPUComputePipeline;
   private endPipeline!: GPUComputePipeline;
 
-  private uniformBindGroupLayout!: GPUBindGroupLayout;
-  private inputTexturesBindGroupLayout!: GPUBindGroupLayout;
-  private chirpBindGroupLayout!: GPUBindGroupLayout;
-  private outputTexturesBindGroupLayout!: GPUBindGroupLayout;
+  private commonBindGroupLayout!: GPUBindGroupLayout;
   private fftBindGroupLayout!: GPUBindGroupLayout;
   private convolveBindGroupLayout!: GPUBindGroupLayout;
 
   public override async init(device: GPUDevice): Promise<void> {
     await super.init(device);
 
-    const shaderCode = await Deno.readTextFile("./shaders/fft.wgsl");
+    const shaderCode = await readFile("./shaders/fft.wgsl", "utf8");
     
     const module = device.createShaderModule({
       code: shaderCode
     });
 
-    this.uniformBindGroupLayout = device.createBindGroupLayout({
-      label: "uniformBindGroupLayout",
+    this.commonBindGroupLayout = device.createBindGroupLayout({
+      label: "commonBindGroupLayout",
       entries: [
         {
           binding: 0,
           visibility: GPUShaderStage.COMPUTE,
           buffer: { type: "uniform" }
-        }
-      ]
-    });
-
-    this.inputTexturesBindGroupLayout = device.createBindGroupLayout({
-      label: "inputTexturesBindGroupLayout",
-      entries: [
+        },
         {
-          binding: 0,
+          binding: 1,
           visibility: GPUShaderStage.COMPUTE,
           texture: { sampleType: "unfilterable-float" },
         },
         {
-          binding: 1,
+          binding: 2,
           visibility: GPUShaderStage.COMPUTE,
           texture: { sampleType: "unfilterable-float" }
-        }
-      ]
-    });
-
-    this.chirpBindGroupLayout = device.createBindGroupLayout({
-      label: "chirpBindGroupLayout",
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: {
-            type: "storage"
-          }
         },
         {
-          binding: 1,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: {
-            type: "storage"
-          }
-        }
-      ]
-    });
-
-    this.outputTexturesBindGroupLayout = device.createBindGroupLayout({
-      label: "outputTexturesBindGroupLayout",
-      entries: [
-        {
-          binding: 0,
+          binding: 3,
           visibility: GPUShaderStage.COMPUTE,
           storageTexture: {
             format: "rgba32float",
@@ -101,11 +67,25 @@ export class FourierTransform extends Effect<Input, Output> {
           }
         },
         {
-          binding: 1,
+          binding: 4,
           visibility: GPUShaderStage.COMPUTE,
           storageTexture: {
             format: "rgba32float",
             access: "write-only"
+          }
+        },
+        {
+          binding: 5,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
+          }
+        },
+        {
+          binding: 6,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: "storage"
           }
         }
       ]
@@ -164,10 +144,7 @@ export class FourierTransform extends Effect<Input, Output> {
       return createPipelineGeneric(
         "fft_" + target + "_" + (inverse ? "inverse_" : "") + direction,
         [
-          this.uniformBindGroupLayout,
-          null,
-          null,
-          null,
+          this.commonBindGroupLayout,
           this.fftBindGroupLayout
         ]
       );
@@ -184,10 +161,7 @@ export class FourierTransform extends Effect<Input, Output> {
     this.chirpGenerationPipeline = createPipelineGeneric(
       "fft_generate_chirps",
       [
-        this.uniformBindGroupLayout,
-        null,
-        this.chirpBindGroupLayout,
-        null,
+        this.commonBindGroupLayout,
         this.fftBindGroupLayout
       ]
     );
@@ -195,10 +169,7 @@ export class FourierTransform extends Effect<Input, Output> {
     this.convolvePipeline = createPipelineGeneric(
       "fft_convolve",
       [
-        this.uniformBindGroupLayout,
-        null,
-        null,
-        null,
+        this.commonBindGroupLayout,
         null,
         this.convolveBindGroupLayout
       ]
@@ -207,10 +178,7 @@ export class FourierTransform extends Effect<Input, Output> {
     this.beginPipeline = createPipelineGeneric(
       "fft_begin",
       [
-        this.uniformBindGroupLayout,
-        this.inputTexturesBindGroupLayout,
-        this.chirpBindGroupLayout,
-        null,
+        this.commonBindGroupLayout,
         this.fftBindGroupLayout
       ]
     );
@@ -218,10 +186,7 @@ export class FourierTransform extends Effect<Input, Output> {
     this.endPipeline = createPipelineGeneric(
       "fft_end",
       [
-        this.uniformBindGroupLayout,
-        this.inputTexturesBindGroupLayout,
-        this.chirpBindGroupLayout,
-        this.outputTexturesBindGroupLayout,
+        this.commonBindGroupLayout,
         this.fftBindGroupLayout
       ]
     );
@@ -303,35 +268,16 @@ export class FourierTransform extends Effect<Input, Output> {
       0, 0
     ]));
 
-    const uniformsBindGroup = this.device.createBindGroup({
-      label: "uniformsBindGroup",
-      layout: this.uniformBindGroupLayout,
+    const commonBindGroup = this.device.createBindGroup({
+      layout: this.commonBindGroupLayout,
       entries: [
-        { binding: 0, resource: uniformsBuffer }
-      ]
-    });
-
-    const inputTexturesBindGroup = this.device.createBindGroup({
-      layout: this.inputTexturesBindGroupLayout,
-      entries: [
-        { binding: 0, resource: input.realTexture },
-        { binding: 1, resource: input.imagTexture }
-      ]
-    });
-    
-    const chirpsBindGroup = this.device.createBindGroup({
-      layout: this.chirpBindGroupLayout,
-      entries: [
-        { binding: 0, resource: chirpXBuffer },
-        { binding: 1, resource: chirpYBuffer }
-      ]
-    });
-
-    const outputTexturesBindGroup = this.device.createBindGroup({
-      layout: this.outputTexturesBindGroupLayout,
-      entries: [
-        { binding: 0, resource: outputRealTexture },
-        { binding: 1, resource: outputImagTexture }
+        { binding: 0, resource: uniformsBuffer },
+        { binding: 1, resource: input.realTexture },
+        { binding: 2, resource: input.imagTexture }, 
+        { binding: 3, resource: outputRealTexture },
+        { binding: 4, resource: outputImagTexture },
+        { binding: 5, resource: chirpXBuffer },
+        { binding: 6, resource: chirpYBuffer }
       ]
     });
 
@@ -351,9 +297,8 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(this.chirpGenerationPipeline);
-      pass.setBindGroup(0, uniformsBindGroup);
-      pass.setBindGroup(2, chirpsBindGroup);
-      pass.setBindGroup(4, bindGroup);
+      pass.setBindGroup(0, commonBindGroup);
+      pass.setBindGroup(1, bindGroup);
       pass.dispatchWorkgroups(mx / 16, my / 16, 1);
       pass.end();
     };
@@ -372,10 +317,8 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(this.beginPipeline);
-      pass.setBindGroup(0, uniformsBindGroup);
-      pass.setBindGroup(1, inputTexturesBindGroup);
-      pass.setBindGroup(2, chirpsBindGroup);
-      pass.setBindGroup(4, bindGroup);
+      pass.setBindGroup(0, commonBindGroup);
+      pass.setBindGroup(1, bindGroup);
       pass.dispatchWorkgroups(Math.ceil(nx / 16), Math.ceil(ny / 16), 1);
       pass.end();
     };
@@ -394,11 +337,8 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(this.endPipeline);
-      pass.setBindGroup(0, uniformsBindGroup);
-      pass.setBindGroup(1, inputTexturesBindGroup);
-      pass.setBindGroup(2, chirpsBindGroup);
-      pass.setBindGroup(3, outputTexturesBindGroup);
-      pass.setBindGroup(4, bindGroup);
+      pass.setBindGroup(0, commonBindGroup);
+      pass.setBindGroup(1, bindGroup);
       pass.dispatchWorkgroups(Math.ceil(nx / 16), Math.ceil(ny / 16), 1);
       pass.end();
     };
@@ -417,8 +357,8 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(pipeline);
-      pass.setBindGroup(0, uniformsBindGroup);
-      pass.setBindGroup(4, bindGroup);
+      pass.setBindGroup(0, commonBindGroup);
+      pass.setBindGroup(1, bindGroup);
       pass.dispatchWorkgroups(direction == "vertical" ? mx : my, 1, 1);
       pass.end();
     };
@@ -441,8 +381,8 @@ export class FourierTransform extends Effect<Input, Output> {
       const pass = encoder.beginComputePass();
 
       pass.setPipeline(this.convolvePipeline);
-      pass.setBindGroup(0, uniformsBindGroup);
-      pass.setBindGroup(5, bindGroup);
+      pass.setBindGroup(0, commonBindGroup);
+      pass.setBindGroup(2, bindGroup);
       pass.dispatchWorkgroups(mx / 16, my / 16, 1);
       pass.end();
     };

@@ -1,4 +1,5 @@
 import { Effect } from "../infrastructure/Effect.ts";
+import { readFile } from "node:fs/promises";
 
 interface Input {
   textureReal: GPUTexture;
@@ -16,7 +17,7 @@ export class Cooker extends Effect<Input, Output> {
   public override async init(device: GPUDevice): Promise<void> {
     await super.init(device);
 
-    const shaderCode = await Deno.readTextFile("./shaders/cooker.wgsl");
+    const shaderCode = await readFile("./shaders/cooker.wgsl", "utf8");
     
     const module = device.createShaderModule({
       code: shaderCode

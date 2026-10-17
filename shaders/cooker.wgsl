@@ -31,13 +31,17 @@ fn cooker(@builtin(global_invocation_id) id: vec3<u32>) {
 
     // num *= matrix;
 
-    if (length(num) > 0.001f) {
-      // let angle = f32(wrappedCoord.x);
-      // let matrix = mat2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    // if (length(num) > 0.01f) {
+    //   // let angle = f32(wrappedCoord.x);
+    //   // let matrix = mat2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
       
-      // num *= matrix;
+    //   // num *= matrix;
 
-      num = vec2f(0f);
+    //   num *= 0.2f;
+    // }
+
+    if (abs(max(wrappedCoord.x, wrappedCoord.y) - 100) > 30) {
+      num *= 3f;
     }
 
     real_out[channel] = num.x;
