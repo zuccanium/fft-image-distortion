@@ -1,0 +1,38 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap');
+@import "tailwindcss";
+@import "@catppuccin/tailwindcss/mocha.css";
+
+:root {
+  font: 18px/150% "Jetbrains Mono", monospace;
+  letter-spacing: 0.1px;
+  color-scheme: light dark;
+  color: var(--color-ctp-text);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@layer base {
+  a {
+    @apply flex items-center underline hover:no-underline
+  }
+  h1 {
+    @apply text-4xl font-semibold
+  }
+  h2 {
+    @apply text-2xl font-semibold
+  }
+  a {
+    @apply inline
+  }
+  b {
+    @apply font-black
+  }
+  button {
+    @apply border-1 cursor-pointer px-1
+  }
+  /* * {
+    @apply scrollbar-track-transparent scrollbar-thumb-white
+  } */
+}

@@ -1,5 +1,4 @@
 import { Effect } from "../infrastructure/Effect.ts";
-import { readFile } from "node:fs/promises";
 
 interface Input {
   textureX: GPUTexture;
@@ -14,11 +13,9 @@ interface Output {
 export class CartesianToPolar extends Effect<Input, Output> {
   private pipeline!: GPUComputePipeline;
 
-  public override async init(device: GPUDevice): Promise<void> {
-    await super.init(device);
+  public override async init(device: GPUDevice, shaderCode: string): Promise<void> {
+    await super.init(device, shaderCode);
 
-    const shaderCode = await readFile("./shaders/cartesianToPolar.wgsl", "utf8");
-    
     const module = device.createShaderModule({
       code: shaderCode
     });

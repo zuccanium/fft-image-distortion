@@ -1,5 +1,4 @@
 import { Effect } from "../infrastructure/Effect.ts";
-import { readFile } from "node:fs/promises";
 
 interface Input {
   realTexture: GPUTexture;
@@ -31,11 +30,9 @@ export class FourierTransform extends Effect<Input, Output> {
   private fftBindGroupLayout!: GPUBindGroupLayout;
   private convolveBindGroupLayout!: GPUBindGroupLayout;
 
-  public override async init(device: GPUDevice): Promise<void> {
-    await super.init(device);
+  public override async init(device: GPUDevice, shaderCode: string): Promise<void> {
+    await super.init(device, shaderCode);
 
-    const shaderCode = await readFile("./shaders/fft.wgsl", "utf8");
-    
     const module = device.createShaderModule({
       code: shaderCode
     });
