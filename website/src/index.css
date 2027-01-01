@@ -13,6 +13,10 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@theme inline {
+  --gap-border: 2px
+}
+
 @layer base {
   a {
     @apply flex items-center underline hover:no-underline
