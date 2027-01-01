@@ -4,6 +4,12 @@ this is a tool that uses WebGPU to add distortion to the frequency-domain repres
 
 it uses [Bluestein's FFT algorithm (chirp Z-transform algorithm)](https://en.wikipedia.org/wiki/Chirp_Z-transform) to work on images of non-power-of-two dimensions, and it uses the [decimation-in-time butterfly algorithm](https://developer.nvidia.com/gpugems/gpugems2/part-vi-simulation-and-numerical-algorithms/chapter-48-medical-image-reconstruction) to work on the GPU in O(log n) time.
 
+# examples
+| input | output |
+| :---- | :----  |
+| <img width="1669" height="939" alt="beachphoto" src="https://github.com/user-attachments/assets/5b9023d5-c9eb-4820-8a0d-c74d344e55dc" /> | <img width="1669" height="939" alt="beachdistortionagain2" src="https://github.com/user-attachments/assets/b213b896-4bbc-4c94-9249-46980c5f2265" /> |
+
+
 # running
 you can either
 - go to the website for this repository to run it in your browser.
