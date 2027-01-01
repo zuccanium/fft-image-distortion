@@ -90,7 +90,7 @@ function App() {
                       <img src={fileUrl} className="max-h-full max-w-full object-contain" />
                     </div>
                   )
-                  : <div className="text-xs text-center cursor-default text-muted select-none">(no file selected)</div>
+                  : <div className="text-xs text-center text-muted select-none">(no file selected)</div>
               }
             </div>
           </div>
@@ -105,12 +105,12 @@ function App() {
               <div className="grid grid-cols-2 min-h-0 min-w-0 h-full bg-ctp-lavender gap-border">
                 {/* real area */}
                 <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
-                  <div className="bg-ctp-surface0 text-center">
+                  <div className="bg-ctp-surface0 text-center select-none">
                     <h3>real</h3>
                   </div>
                   {
                     !renderedAnything
-                      ? <div className="text-xs cursor-default text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
+                      ? <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
                       : null
                   }
                   <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center" hidden={!renderedAnything}>
@@ -120,12 +120,12 @@ function App() {
 
                 {/* imag area */}
                 <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
-                  <div className="bg-ctp-surface0 text-center">
+                  <div className="bg-ctp-surface0 text-center select-none">
                     <h3>imag</h3>
                   </div>
                   {
                     !renderedAnything
-                      ? <div className="text-xs cursor-default text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
+                      ? <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
                       : null
                   }
                   <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center" hidden={!renderedAnything}>
