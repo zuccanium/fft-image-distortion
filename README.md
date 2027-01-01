@@ -1,5 +1,7 @@
 # ₍^. .^₎⟆ FFT Image Distorter
 
+[![Deploy static content to Pages](https://github.com/zuccanium/fft-image-distorter/actions/workflows/deploy.yaml/badge.svg)](https://github.com/zuccanium/fft-image-distorter/actions/workflows/deploy.yaml)
+
 this is a tool that uses WebGPU to add distortion to the frequency-domain representation of an image before it's converted back into the time domain.
 
 it uses [Bluestein's FFT algorithm (chirp Z-transform algorithm)](https://en.wikipedia.org/wiki/Chirp_Z-transform) to work on images of non-power-of-two dimensions, and it uses the [decimation-in-time butterfly algorithm](https://developer.nvidia.com/gpugems/gpugems2/part-vi-simulation-and-numerical-algorithms/chapter-48-medical-image-reconstruction) to work on the GPU in O(log n) time.
