@@ -20,6 +20,11 @@ export class Cooker extends Effect<Input, Output> {
       code: shaderCode
     });
 
+    const compilationInfo = await module.getCompilationInfo();
+
+    if (compilationInfo.messages.length > 0)
+      throw new Error("error compiling shader");
+
     this.pipeline = device.createComputePipeline({
       layout: "auto",
       compute: {

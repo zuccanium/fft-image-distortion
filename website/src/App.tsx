@@ -3,7 +3,8 @@ import "./App.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import cooker from "../../core/shaders/cooker.wgsl?raw";
 import mocha from "@catppuccin/vscode/themes/mocha.json";
-import { initWebgpu, runShaders, type WebgpuState } from "./lib/shaderRunner";
+import { destroyWebgpu, initWebgpu, runShaders, type WebgpuState } from "./lib/shaderRunner";
+import { toast, Toaster, useSonner } from "sonner";
 
 const handleEditorWillMount = (monaco: Monaco) => {
   monaco.editor.defineTheme("catppuccin-mocha", {
@@ -17,12 +18,12 @@ const handleEditorWillMount = (monaco: Monaco) => {
 function App() {
   const [code, setCode] = useState(cooker);
   const [file, setFile] = useState<File>();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const realCanvasRef = useRef<HTMLCanvasElement>(null);
-  const imagCanvasRef = useRef<HTMLCanvasElement>(null);
   const [webgpuState, setWebgpuState] = useState<WebgpuState>();
   const [startedWebgpuInit, setStartedWebgpuInit] = useState<boolean>();
-  const [renderedAnything, setRenderedAnything] = useState<boolean>(false);
+  const [realImageUri, setRealImageUri] = useState<string | null>(null);
+  const [imagImageUri, setImagImageUri] = useState<string | null>(null);
+
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const fileUrl = useMemo(() => {
     return file
@@ -36,14 +37,20 @@ function App() {
 
     setStartedWebgpuInit(true);
 
-    (async () => {
-      if (!realCanvasRef?.current || !imagCanvasRef?.current)
-        return;
+    let state: WebgpuState | null = null;
 
-      setWebgpuState(await initWebgpu(realCanvasRef.current, imagCanvasRef.current));
+    (async () => {
+      state = await initWebgpu();
+
+      setWebgpuState(state);
 
       console.log("webgpu init done!");
     })();
+    
+    return () => {
+      if (state)
+        destroyWebgpu(state);
+    };
   }, []);
 
   const onFileChange = () => {
@@ -55,106 +62,131 @@ function App() {
     setFile(file);
   };
 
-  const onClickRender = () => {
-    if (!file)
-      throw new Error("no file");
-    
-    if (!webgpuState)
-      throw new Error("no webgpu");
+  const onClickRender = async () => {
+    if (!file) {
+      toast.error("no file!");
 
-    runShaders(file, code, webgpuState);
-    setRenderedAnything(true);
+      return;
+    }
+    
+    if (!webgpuState) {
+      toast.error("webgpu not initialized (this should never happen!!!)");
+  
+      return;
+    }
+
+    try {
+      const { realUri, imagUri } = await runShaders(file, code, webgpuState);
+  
+      setRealImageUri(realUri);
+      setImagImageUri(imagUri);
+    } catch (e) {
+      toast.error(e + "");
+    }
   };
 
   return (
-    <main className="w-screen h-screen grid grid-cols-2 overflow-hidden bg-ctp-lavender gap-border">
-      <div className="h-screen flex-col min-h-0">
-        <div className="h-full min-h-0 grid grid-rows-2 bg-ctp-lavender gap-border flex-1">
-          {/* input area */}
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <div className="flex flex-row gap-2 p-1 bg-ctp-mantle">
-              <h2>input</h2>
-              <input
-                type="file"
-                ref={inputRef}
-                onChange={onFileChange}
-                hidden
-              />
-              <button onClick={() => inputRef.current?.click()}>+ upload file</button>
-            </div>
-            <div className="overflow-auto flex-1 flex flex-col justify-center bg-ctp-base">
-              {
-                fileUrl
-                  ? (
-                    <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
-                      <img src={fileUrl} className="max-h-full max-w-full object-contain" />
-                    </div>
-                  )
-                  : <div className="text-xs text-center text-muted select-none">(no file selected)</div>
-              }
-            </div>
-          </div>
-
-          {/* output area */}
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="flex flex-row gap-2 p-1 bg-ctp-mantle">
-              <h2>output</h2>
-              <button onClick={onClickRender}>render</button>
-            </div>
-            <div className="flex-1 min-h-0">
-              <div className="grid grid-cols-2 min-h-0 min-w-0 h-full bg-ctp-lavender gap-border">
-                {/* real area */}
-                <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
-                  <div className="bg-ctp-surface0 text-center select-none">
-                    <h3>real</h3>
-                  </div>
-                  {
-                    !renderedAnything
-                      ? <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
-                      : null
-                  }
-                  <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center" hidden={!renderedAnything}>
-                    <canvas ref={realCanvasRef} className="max-h-full max-w-full object-contain" />
-                  </div>
+    <>
+      <Toaster visibleToasts={100} />
+      <main className="w-screen h-screen grid grid-cols-2 overflow-hidden bg-ctp-lavender gap-border">
+        <div className="h-screen flex-col min-h-0">
+          <div className="h-full min-h-0 grid grid-rows-2 bg-ctp-lavender gap-border flex-1">
+            {/* input area */}
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="bg-ctp-mantle p-1">
+                <div className="flex flex-row gap-2">
+                  <h2>input</h2>
+                  <input
+                    type="file"
+                    ref={inputRef}
+                    onChange={onFileChange}
+                    hidden
+                  />
+                  <button onClick={() => inputRef.current?.click()}>+ upload file</button>
                 </div>
+                <sub>know that if the image is large enough it'll probably break!</sub>
+              </div>
+              <div className="overflow-auto flex-1 flex flex-col justify-center bg-ctp-base">
+                {
+                  fileUrl
+                    ? (
+                      <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
+                        <img src={fileUrl} className="max-h-full max-w-full object-contain" />
+                      </div>
+                    )
+                    : <div className="text-xs text-center text-muted select-none">(no file selected)</div>
+                }
+              </div>
+            </div>
 
-                {/* imag area */}
-                <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
-                  <div className="bg-ctp-surface0 text-center select-none">
-                    <h3>imag</h3>
+            {/* output area */}
+            <div className="flex-1 min-h-0 flex flex-col">
+              <div className="bg-ctp-mantle p-1">
+                <div className="flex flex-row gap-2">
+                  <h2>output</h2>
+                  <button onClick={onClickRender}>render</button>
+                </div>
+                <sub>right click -{'>'} open image new tab for a larger view.</sub>
+              </div>
+              <div className="flex-1 min-h-0">
+                <div className="grid grid-cols-2 min-h-0 min-w-0 h-full bg-ctp-lavender gap-border">
+                  {/* real area */}
+                  <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
+                    <div className="bg-ctp-surface0 text-center select-none">
+                      <h3>real</h3>
+                    </div>
+                    {
+                      realImageUri
+                        ? (
+                          <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
+                            <img src={realImageUri} className="max-h-full max-w-full object-contain" />
+                          </div>
+                        )
+                        : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
+                    }
+                    
                   </div>
-                  {
-                    !renderedAnything
-                      ? <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
-                      : null
-                  }
-                  <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center" hidden={!renderedAnything}>
-                    <canvas ref={imagCanvasRef} className="max-h-full max-w-full object-contain" />
+
+                  {/* imag area */}
+                  <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
+                    <div className="bg-ctp-surface0 text-center select-none">
+                      <h3>imag</h3>
+                    </div>
+                    {
+                      imagImageUri
+                        ? (
+                          <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
+                            <img src={imagImageUri} className="max-h-full max-w-full object-contain" />
+                          </div>
+                        )
+                        : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
+                    }
+                    
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* editor area */}
-      <div className="flex flex-col bg-ctp-base">
-        <div className="p-1 bg-ctp-mantle">
-          <h2>image cooker editor</h2>
-          <sub>
-            this code runs after the FFT but before the iFFT; it's where the weird distortion happens.  
-          </sub>
+        {/* editor area */}
+        <div className="flex flex-col bg-ctp-base">
+          <div className="p-1 bg-ctp-mantle">
+            <h2>image cooker editor</h2>
+            <sub>
+              this code runs after the FFT but before the iFFT; it's where the weird distortion happens.  
+            </sub>
+          </div>
+          <Editor
+            language="wgsl"
+            theme="catppuccin-mocha"
+            value={code}
+            onChange={value => setCode(value ?? "")}
+            beforeMount={handleEditorWillMount}
+          />
         </div>
-        <Editor
-          language="wgsl"
-          theme="catppuccin-mocha"
-          value={code}
-          onChange={value => setCode(value ?? "")}
-          beforeMount={handleEditorWillMount}
-        />
-      </div>
-    </main>
+      </main>
+    </>
   );
 }
 

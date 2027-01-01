@@ -2,6 +2,7 @@ import { FourierTransform } from "../../../core/effects/FourierTransform.ts";
 import { Cooker } from "../../../core/effects/Cooker.ts";
 import fourierTransformCode from "../../../core/shaders/fft.wgsl?raw";
 import blit from "../shaders/blit.wgsl?raw";
+import { toast } from "sonner";
 
 export interface WebgpuState {
   adapter: GPUAdapter;
@@ -10,14 +11,16 @@ export interface WebgpuState {
   blitPipelineLayout: GPUPipelineLayout;
   blitBindGroupLayout: GPUBindGroupLayout;
   fourierTransform: FourierTransform;
+  realCanvas: HTMLCanvasElement;
   realOffscreen: OffscreenCanvas;
   realContext: GPUCanvasContext;
+  imagCanvas: HTMLCanvasElement;
   imagOffscreen: OffscreenCanvas;
   imagContext: GPUCanvasContext;
   sampler: GPUSampler;
 }
 
-export async function initWebgpu(realCanvas: HTMLCanvasElement, imagCanvas: HTMLCanvasElement): Promise<WebgpuState> {
+export async function initWebgpu(): Promise<WebgpuState> {
   const adapter = await navigator.gpu.requestAdapter({});
 
   if (!adapter)
@@ -40,7 +43,7 @@ export async function initWebgpu(realCanvas: HTMLCanvasElement, imagCanvas: HTML
     throw new Error("no device");
 
   device.addEventListener("uncapturederror", e => {
-    console.error(e.error);
+    toast(e.error.message);
   });
   
   const fourierTransform = new FourierTransform();
@@ -48,7 +51,7 @@ export async function initWebgpu(realCanvas: HTMLCanvasElement, imagCanvas: HTML
   fourierTransform.init(device, fourierTransformCode);
 
   const blitShaderModule = device.createShaderModule({
-    code: blit
+    code: blit,
   });
 
   const presentationFormat = navigator.gpu.getPreferredCanvasFormat()
@@ -87,7 +90,13 @@ export async function initWebgpu(realCanvas: HTMLCanvasElement, imagCanvas: HTML
     },
   });
 
-  function getConfiguredContext(canvas: HTMLCanvasElement): [GPUCanvasContext, OffscreenCanvas] {
+  function createCanvas(): [HTMLCanvasElement, GPUCanvasContext, OffscreenCanvas] {
+    const canvas = document.createElement("canvas");
+
+    canvas.hidden = true;
+
+    document.body.append(canvas);
+
     const offscreen = canvas.transferControlToOffscreen();
     const context = offscreen.getContext("webgpu");
   
@@ -100,11 +109,11 @@ export async function initWebgpu(realCanvas: HTMLCanvasElement, imagCanvas: HTML
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC
     });
 
-    return [context, offscreen];
+    return [canvas, context, offscreen];
   }
 
-  const [realContext, realOffscreen] = getConfiguredContext(realCanvas);
-  const [imagContext, imagOffscreen] = getConfiguredContext(imagCanvas);
+  const [realCanvas, realContext, realOffscreen] = createCanvas();
+  const [imagCanvas, imagContext, imagOffscreen] = createCanvas();
 
   const sampler = device.createSampler({
     addressModeU: "repeat",
@@ -119,12 +128,26 @@ export async function initWebgpu(realCanvas: HTMLCanvasElement, imagCanvas: HTML
     blitPipelineLayout,
     blitBindGroupLayout,
     fourierTransform,
+    realCanvas,
     realOffscreen,
     realContext,
+    imagCanvas,
     imagOffscreen,
     imagContext,
     sampler
   };
+}
+
+export async function destroyWebgpu(state: WebgpuState) {
+  state.device.destroy();
+  
+  document.body.removeChild(state.realCanvas);
+  state.realContext.unconfigure();
+  
+  document.body.removeChild(state.imagCanvas);
+  state.imagContext.unconfigure();
+
+  console.log("destroyed webgpu")
 }
 
 export async function runShaders(
@@ -141,7 +164,7 @@ export async function runShaders(
     imagContext,
     sampler
   }: WebgpuState
-) {
+): Promise<{ realUri: string, imagUri: string }> {
   const bitmap = await createImageBitmap(file);
   
   const texture = device.createTexture({
@@ -230,4 +253,20 @@ export async function runShaders(
   const commandBuffer = encoder.finish();
 
   device.queue.submit([commandBuffer]);
+
+  async function readUri(offscreen: OffscreenCanvas) {
+    const blob = await offscreen.convertToBlob({
+      quality: 0.92,
+      type: "image/png"
+    });
+
+    return URL.createObjectURL(blob);
+  }
+
+  const [realUri, imagUri] = await Promise.all<string>([readUri(realOffscreen), readUri(imagOffscreen)]);
+
+  return {
+    realUri,
+    imagUri
+  };
 }
