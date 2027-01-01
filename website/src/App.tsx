@@ -90,79 +90,77 @@ function App() {
       <Toaster visibleToasts={100} />
       <main className="w-full h-screen grid grid-rows-2 lg:grid-cols-2 lg:grid-rows-1 overflow-hidden bg-ctp-lavender gap-border">
         {/* input/output area */}
-        <div className="flex-col min-h-0">
-          <div className="h-full min-h-0 grid grid-rows-2 bg-ctp-lavender gap-border flex-1">
-            {/* input area */}
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              <div className="bg-ctp-mantle p-1">
-                <div className="flex flex-row gap-2">
-                  <h2>input</h2>
-                  <input
-                    type="file"
-                    ref={inputRef}
-                    onChange={onFileChange}
-                    hidden
-                  />
-                  <button onClick={() => inputRef.current?.click()}>+ upload file</button>
-                </div>
-                <sub>know that if the image is large enough it'll probably break!</sub>
+        <div className="min-h-0 min-w-0 grid grid-rows-2 bg-ctp-lavender gap-border flex-1">
+          {/* input area */}
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="bg-ctp-mantle p-1">
+              <div className="flex flex-row gap-2">
+                <h2>input</h2>
+                <input
+                  type="file"
+                  ref={inputRef}
+                  onChange={onFileChange}
+                  hidden
+                />
+                <button onClick={() => inputRef.current?.click()}>+ upload file</button>
               </div>
-              <div className="overflow-auto flex-1 flex flex-col justify-center bg-ctp-base">
-                {
-                  fileUrl
-                    ? (
-                      <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
-                        <img src={fileUrl} className="max-h-full max-w-full object-contain" />
-                      </div>
-                    )
-                    : <div className="text-xs text-center text-muted select-none">(no file selected)</div>
-                }
-              </div>
+              <sub>know that if the image is large enough it'll probably break!</sub>
             </div>
+            <div className="overflow-auto flex-1 flex flex-col justify-center bg-ctp-base">
+              {
+                fileUrl
+                  ? (
+                    <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
+                      <img src={fileUrl} className="max-h-full max-w-full object-contain" />
+                    </div>
+                  )
+                  : <div className="text-xs text-center text-muted select-none">(no file selected)</div>
+              }
+            </div>
+          </div>
 
-            {/* output area */}
-            <div className="flex-1 min-h-0 flex flex-col">
-              <div className="bg-ctp-mantle p-1">
-                <div className="flex flex-row gap-2">
-                  <h2>output</h2>
-                  <button onClick={onClickRender}>render</button>
-                </div>
-                <sub>right click -{'>'} open image new tab for a larger view.</sub>
+          {/* output area */}
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="bg-ctp-mantle p-1">
+              <div className="flex flex-row gap-2">
+                <h2>output</h2>
+                <button onClick={onClickRender}>render</button>
               </div>
-              <div className="flex-1 min-h-0">
-                <div className="grid grid-cols-2 min-h-0 min-w-0 h-full bg-ctp-lavender gap-border">
-                  {/* real area */}
-                  <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
-                    <div className="bg-ctp-surface0 text-center select-none">
-                      <h3>real</h3>
-                    </div>
-                    {
-                      realImageUri
-                        ? (
-                          <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
-                            <img src={realImageUri} className="max-h-full max-w-full object-contain" />
-                          </div>
-                        )
-                        : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
-                    }
-                    
+              <sub>right click -{'>'} open image new tab for a larger view.</sub>
+            </div>
+            <div className="flex-1 min-h-0">
+              <div className="grid grid-cols-2 min-h-0 min-w-0 h-full bg-ctp-lavender gap-border">
+                {/* real area */}
+                <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
+                  <div className="bg-ctp-surface0 text-center select-none">
+                    <h3>real</h3>
                   </div>
+                  {
+                    realImageUri
+                      ? (
+                        <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
+                          <img src={realImageUri} className="max-h-full max-w-full object-contain" />
+                        </div>
+                      )
+                      : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
+                  }
+                  
+                </div>
 
-                  {/* imag area */}
-                  <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
-                    <div className="bg-ctp-surface0 text-center select-none">
-                      <h3>imag</h3>
-                    </div>
-                    {
-                      imagImageUri
-                        ? (
-                          <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
-                            <img src={imagImageUri} className="max-h-full max-w-full object-contain" />
-                          </div>
-                        )
-                        : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
-                    }
+                {/* imag area */}
+                <div className="min-w-0 min-h-0 overflow-hidden bg-ctp-base flex flex-col">
+                  <div className="bg-ctp-surface0 text-center select-none">
+                    <h3>imag</h3>
                   </div>
+                  {
+                    imagImageUri
+                      ? (
+                        <div className="flex-1 min-w-0 min-h-0 flex justify-center items-center">
+                          <img src={imagImageUri} className="max-h-full max-w-full object-contain" />
+                        </div>
+                      )
+                      : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
+                  }
                 </div>
               </div>
             </div>
