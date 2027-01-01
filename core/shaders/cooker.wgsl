@@ -1,5 +1,3 @@
-const PI = 3.14159;
-
 @group(0) @binding(0) var input_texture_real: texture_2d<f32>;
 @group(0) @binding(1) var input_texture_imag: texture_2d<f32>;
 @group(0) @binding(2) var output_texture_real: texture_storage_2d<rgba32float, write>;
@@ -23,30 +21,29 @@ fn cooker(@builtin(global_invocation_id) id: vec3<u32>) {
   var real_out = real;
   var imag_out = imag;
 
+  // this is the area you should modify
+  // vvvvvvvvvvvvvvvvvvvv
+  
+  // for each channel (r, g, b, a)
   for (var channel = 0; channel < 4; channel++) {
-    var num = vec2f(real[channel], imag[channel]);
+    // get the complex number associated with that pixel
+    var channelComplexValue = vec2f(real[channel], imag[channel]);
 
-    // let angle = length(vec2f(coord)) / 100f;
-    // let matrix = mat2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    // get the distance from the pixel to the origin
+    let wrappedLength = length(vec2f(wrappedCoord));
 
-    // num *= matrix;
-
-    // if (length(num) > 0.01f) {
-    //   // let angle = f32(wrappedCoord.x);
-    //   // let matrix = mat2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
-      
-    //   // num *= matrix;
-
-    //   num *= 0.2f;
-    // }
-
-    if (abs(max(wrappedCoord.x, wrappedCoord.y) - 100) > 30) {
-      num *= 3f;
+    // only operate on pixels in a ring around the origin
+    if (wrappedLength > 1 && wrappedLength < 10) {
+      // do whatever this is
+      channelComplexValue.x = abs(channelComplexValue.x / mix(channelComplexValue.y, 1, 0.05));
     }
 
-    real_out[channel] = num.x;
-    imag_out[channel] = num.y;
+    // output the modified complex value in the corresponding channel
+    real_out[channel] = channelComplexValue.x;
+    imag_out[channel] = channelComplexValue.y;
   }
+
+  // ^^^^^^^^^^^^^^^^^^^
 
   textureStore(output_texture_real, coord, real_out);
   textureStore(output_texture_imag, coord, imag_out);

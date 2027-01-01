@@ -4,7 +4,7 @@ export abstract class Effect<TInput, TOutput> {
   /**
    * load shaders and the like
    */
-  public async init(device: GPUDevice): Promise<void> {
+  public async init(device: GPUDevice, _shaderCode: string): Promise<void> {
     this.device = device;
   }
 

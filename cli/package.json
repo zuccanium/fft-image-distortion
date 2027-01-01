@@ -1,14 +1,14 @@
 {
-  "name": "deno-webgpu-test",
+  "name": "cli",
   "version": "1.0.0",
   "description": "",
-  "homepage": "https://github.com/zuccanium/deno-webgpu-test#readme",
+  "homepage": "https://github.com/zuccanium/fft-image-distortion#readme",
   "bugs": {
-    "url": "https://github.com/zuccanium/deno-webgpu-test/issues"
+    "url": "https://github.com/zuccanium/fft-image-distortion/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zuccanium/deno-webgpu-test.git"
+    "url": "git+https://github.com/zuccanium/fft-image-distortion.git"
   },
   "type": "module",
   "main": "index.js",

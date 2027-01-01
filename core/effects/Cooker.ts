@@ -1,5 +1,4 @@
 import { Effect } from "../infrastructure/Effect.ts";
-import { readFile } from "node:fs/promises";
 
 interface Input {
   textureReal: GPUTexture;
@@ -14,14 +13,17 @@ interface Output {
 export class Cooker extends Effect<Input, Output> {
   private pipeline!: GPUComputePipeline;
 
-  public override async init(device: GPUDevice): Promise<void> {
-    await super.init(device);
+  public override async init(device: GPUDevice, shaderCode: string): Promise<void> {
+    await super.init(device, shaderCode);
 
-    const shaderCode = await readFile("./shaders/cooker.wgsl", "utf8");
-    
     const module = device.createShaderModule({
       code: shaderCode
     });
+
+    const compilationInfo = await module.getCompilationInfo();
+
+    if (compilationInfo.messages.length > 0)
+      throw new Error("error compiling shader");
 
     this.pipeline = device.createComputePipeline({
       layout: "auto",

@@ -1,8 +1,8 @@
-import { FourierTransform } from "./effects/FourierTransform.ts";
-import { Offset } from "./effects/Offset.ts";
-import { CartesianToPolar } from "./effects/CartesianToPolar.ts";
+import { FourierTransform } from "../core/effects/FourierTransform.ts";
+import { Offset } from "../core/effects/Offset.ts";
+import { CartesianToPolar } from "../core/effects/CartesianToPolar.ts";
 import { Input, Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, Quality, VideoSample, BlobSource, Mp4InputFormat, VideoSampleSink } from "mediabunny";
-import { Cooker } from "./effects/Cooker.ts";
+import { Cooker } from "../core/effects/Cooker.ts";
 import { create, globals } from "webgpu";
 import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
@@ -37,7 +37,7 @@ async function main() {
   });
 
   const yuvToRgbaModule = device.createShaderModule({
-    code: await readFile("shaders/decodeYUV.wgsl", "utf8")
+    code: await readFile("../core/shaders/decodeYUV.wgsl", "utf8")
   });
 
   const yuvToRgbaPipeline = device.createComputePipeline({
@@ -48,8 +48,8 @@ async function main() {
     }
   });
 
-  const readVideoTextures = async function*(name: string) {
-    const videoBytes = await readFile(`./images/${name}.mp4`, "utf8");
+  const readVideoTextures = async function*(file: string) {
+    const videoBytes = await readFile(file, "utf8");
     const videoBlob = new Blob([videoBytes], { type: "application/mp4" });
 
     const input = new Input({
@@ -142,8 +142,8 @@ async function main() {
     }
   };
 
-  const readTexture = async (name: string) => {
-    const imageBytes = await readFile(`./images/${name}.png`);
+  const readTexture = async (file: string) => {
+    const imageBytes = await readFile(file);
     const image = sharp(imageBytes);
     const imageData = await image.raw().toBuffer({ resolveWithObject: true });
 
@@ -227,7 +227,7 @@ async function main() {
     return uintBuffer;
   }
 
-  const writeTexture = async (texture: GPUTexture, name: string) => {
+  const writeTexture = async (texture: GPUTexture, file: string) => {
     const uintBuffer = await readTextureData(texture);
 
     const outputPngData = await sharp(uintBuffer, {
@@ -240,7 +240,7 @@ async function main() {
       .png()
       .toBuffer();
 
-    await writeFile(`./output/${name}.png`, outputPngData);
+    await writeFile(file, outputPngData);
   };
 
   const fourierTransform = new FourierTransform();
@@ -248,10 +248,10 @@ async function main() {
   const cartesianToPolar = new CartesianToPolar();
   const cooker = new Cooker();
 
-  await fourierTransform.init(device);
-  await offset.init(device);
-  await cartesianToPolar.init(device);
-  await cooker.init(device);
+  await fourierTransform.init(device, await readFile("../core/shaders/fft.wgsl", "utf-8"));
+  await offset.init(device, await readFile("../core/shaders/offset.wgsl", "utf-8"));
+  await cartesianToPolar.init(device, await readFile("../core/shaders/cooker.wgsl", "utf-8"));
+  await cooker.init(device, await readFile("../core/shaders/cooker.wgsl", "utf-8"));
 
   // let i = 0;
   
@@ -299,36 +299,36 @@ async function main() {
   //   i++;
   // }
 
-  const texture = await readTexture("beachphoto");
+  // const texture = await readTexture("beachphoto");
 
-  const blackTexture = device.createTexture({
-    format: "rgba8unorm",
-    usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
-    size: {
-      width: texture.width,
-      height: texture.height,
-      depthOrArrayLayers: 1
-    }
-  });
+  // const blackTexture = device.createTexture({
+  //   format: "rgba8unorm",
+  //   usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
+  //   size: {
+  //     width: texture.width,
+  //     height: texture.height,
+  //     depthOrArrayLayers: 1
+  //   }
+  // });
 
-  const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
-    realTexture: texture,
-    imagTexture: blackTexture,
-    inverse: false
-  });
+  // const { realTexture: freqRealTexture, imagTexture: freqImagTexture } = fourierTransform.run({
+  //   realTexture: texture,
+  //   imagTexture: blackTexture,
+  //   inverse: false
+  // });
   
-  const { textureReal: textureCookedReal, textureImag: textureCookedImag } = cooker.run({
-    textureReal: freqRealTexture,
-    textureImag: freqImagTexture
-  });
+  // const { textureReal: textureCookedReal, textureImag: textureCookedImag } = cooker.run({
+  //   textureReal: freqRealTexture,
+  //   textureImag: freqImagTexture
+  // });
 
-  const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
-    realTexture: textureCookedReal,
-    imagTexture: textureCookedImag,
-    inverse: true
-  });
+  // const { realTexture: timeRealTexture, imagTexture: timeImagTexture } = fourierTransform.run({
+  //   realTexture: textureCookedReal,
+  //   imagTexture: textureCookedImag,
+  //   inverse: true
+  // });
 
-  writeTexture(timeRealTexture, `buhh`);
+  // writeTexture(timeRealTexture, `buhh`);
 }
 
 main();
