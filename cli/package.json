@@ -2,13 +2,13 @@
   "name": "cli",
   "version": "1.0.0",
   "description": "",
-  "homepage": "https://github.com/zuccanium/fft-image-distortion#readme",
+  "homepage": "https://github.com/zuccanium/fft-image-distorter#readme",
   "bugs": {
-    "url": "https://github.com/zuccanium/fft-image-distortion/issues"
+    "url": "https://github.com/zuccanium/fft-image-distorter/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zuccanium/fft-image-distortion.git"
+    "url": "git+https://github.com/zuccanium/fft-image-distorter.git"
   },
   "type": "module",
   "main": "index.js",
