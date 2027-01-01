@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import cooker from "../../core/shaders/cooker.wgsl?raw";
 import mocha from "@catppuccin/vscode/themes/mocha.json";
 import { destroyWebgpu, initWebgpu, runShaders, type WebgpuState } from "./lib/shaderRunner";
-import { toast, Toaster, useSonner } from "sonner";
+import { toast, Toaster } from "sonner";
 
 const handleEditorWillMount = (monaco: Monaco) => {
   monaco.editor.defineTheme("catppuccin-mocha", {
