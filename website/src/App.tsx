@@ -147,7 +147,6 @@ function App() {
           </sub>
         </div>
         <Editor
-          className="w-[50%]"
           language="wgsl"
           theme="catppuccin-mocha"
           value={code}
