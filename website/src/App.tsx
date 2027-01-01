@@ -88,8 +88,9 @@ function App() {
   return (
     <>
       <Toaster visibleToasts={100} />
-      <main className="w-screen h-screen grid grid-cols-2 overflow-hidden bg-ctp-lavender gap-border">
-        <div className="h-screen flex-col min-h-0">
+      <main className="w-full h-screen grid grid-rows-2 lg:grid-cols-2 lg:grid-rows-1 overflow-hidden bg-ctp-lavender gap-border">
+        {/* input/output area */}
+        <div className="flex-col min-h-0">
           <div className="h-full min-h-0 grid grid-rows-2 bg-ctp-lavender gap-border flex-1">
             {/* input area */}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -161,7 +162,6 @@ function App() {
                         )
                         : <div className="text-xs text-muted select-none flex items-center justify-center h-full">(nothing rendered)</div>
                     }
-                    
                   </div>
                 </div>
               </div>
