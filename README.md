@@ -12,5 +12,5 @@ it uses [Bluestein's FFT algorithm (chirp Z-transform algorithm)](https://en.wik
 
 # running
 you do either of the following:
-- go to the website for this repository to run it in your browser.
+- go to the [website](https://zuccanium.github.io/fft-image-distorter/) for this repository to run it in your browser.
 - clone the repo and manually tweak the content of the main.ts file in the CLI directory for granular control, running with the ``npm run dev`` script (this will be reworked eventually).
