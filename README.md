@@ -1,0 +1,10 @@
+# ₍^. .^₎⟆ FFT Image Distorter
+
+this is a tool that uses WebGPU to add distortion to the frequency-domain representation of an image before it's converted back into the time domain.
+
+it uses [Bluestein's FFT algorithm (chirp Z-transform algorithm)](https://en.wikipedia.org/wiki/Chirp_Z-transform) to work on images of non-power-of-two dimensions, and it uses the [decimation-in-time butterfly algorithm](https://developer.nvidia.com/gpugems/gpugems2/part-vi-simulation-and-numerical-algorithms/chapter-48-medical-image-reconstruction) to work on the GPU in O(log n) time.
+
+# running
+you can either
+- go to the website for this repository to run it in your browser.
+- clone the repo and manually tweak the content of the main.ts file in the CLI directory for granular control, running with the ``npm run dev`` script (this will be reworked eventually).
